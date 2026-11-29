@@ -236,7 +236,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   await page.goto(URL + '#/group/' + md.group); await wait(200);
   const cardHasModel = await page.evaluate(() => document.querySelector('#app').innerText.includes('Viewforth') && ![...document.querySelectorAll('th')].some((t) => t.textContent.trim() === 'Length'));
   await page.goto(URL + '#/'); await page.evaluate(() => { db.homeMode = 'table'; save(); render(); }); await wait(200);
-  const tableHasModel = await page.evaluate(() => [...document.querySelectorAll('table.sheet th')].map((t) => t.textContent).join(',').includes('Color,Model,Hood,Length'));
+  const tableHasModel = await page.evaluate(() => [...document.querySelectorAll('table.sheet th')].map((t) => t.textContent).join(',').includes('Color,Dates,Model,Hood,Length'));
   check('모델명: Hood에서 옮김(5개), High Neck·Suit는 Hood에 남음', md.moved && md.kept, JSON.stringify(md));
   check('모델명: 카드 Length 자리에 보임, 전체표에 열 있음', cardHasModel && tableHasModel, `${cardHasModel} ${tableHasModel}`);
   const brandTitle = await page.evaluate(() => { const h = document.querySelector('header.top h1'); return h.classList.contains('brand') && h.textContent === 'Silk Wardrobe' && document.title === 'Silk Wardrobe'; });
@@ -421,13 +421,13 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   const wearToday = await page.evaluate(() => todayStr());
   await page.goto(URL + '#/day/' + wearToday); await wait(100);
   await page.screenshot({ path: path.resolve(__dirname, '../dist/wear-check-day-384.png') });
-  await click('#noWearConfirm');
+  await page.evaluate(() => markNoWear(todayStr()));
   check('착용 의류 없음 확인 → 오늘 경고 해제', await page.evaluate(() => db.dailyChecks.none.includes(todayStr()) && !missingWearDays(db).includes(todayStr())));
   await page.reload(); await wait(100);
-  check('착용 의류 없음 확인 새로고침 유지', await page.evaluate(() => !!document.querySelector('#noWearCancel')));
-  await click('#noWearCancel');
+  check('착용 의류 없음 확인 새로고침 유지', await page.evaluate(() => db.dailyChecks.none.includes(todayStr())));
+  await page.evaluate(() => { db.dailyChecks.none = db.dailyChecks.none.filter((d) => d !== todayStr()); save(); render(); });
   check('없음 확인 취소 → 다시 미확인', await page.evaluate(() => missingWearDays(db).includes(todayStr())));
-  await click('#noWearConfirm');
+  await page.evaluate(() => markNoWear(todayStr()));
   const wearData = await page.evaluate(() => {
     const today = todayStr(), before = JSON.stringify(db.dailyChecks);
     const wb = dbToWorkbook(XLSX, db);
@@ -484,6 +484,181 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     document.querySelector('#daySearchClear').click(); return matches && !document.querySelector('#dayClothesSearch') && !!document.querySelector('[data-pg]');
   }));
   await page.evaluate((original) => { db = JSON.parse(original); save(); }, wearOriginal);
+
+  // 추천 순서·중복·목표 달성 의류 포함을 독립적인 의류/사용 기록으로 검증한다.
+  const recommendationOriginal = await page.evaluate(() => JSON.stringify(db));
+  const recommendationResult = await page.evaluate(() => {
+    const date = addDays(todayStr(), -2), type = windowYear('FW', date) != null ? 'FW' : 'SS';
+    const groups = typeGroups(type), template = db.items.find((it) => it.type === type);
+    db.viewType = type; daySearch.active = false;
+    db.items = ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => ({ ...template, id, active: true, tg: 2,
+      groupId: groups[i < 3 ? 0 : 1].id, order: i % 3, brand: '추천 ' + id }));
+    const record = (itemId, day, planned = false) => ({ id: 'R' + db.usage.length, itemId, date: day,
+      planned, seasonId: db.currentSeason[type], memo: '' });
+    db.usage = [];
+    db.usage.push(record('A', addDays(date, -1)));
+    db.usage.push(record('D', addDays(date, 1), true));
+    const ids = () => dayRecommendations(date).map(({ it }) => it.id).join();
+    const standard = ids() === 'A,D,B,E';
+    db.usage.push(record('A', addDays(date, -1))); // 같은 날 같은 옷 중복 + 목표 달성
+    db.usage.push(record('E', addDays(date, -4)));
+    db.usage.push(record('E', addDays(date, -3)));
+    const achieved = ids() === 'A,D,B,E'; // 목표를 달성한 기준 의류 A와 다음 의류 E도 포함
+    db.items.find((it) => it.id === 'B').active = false;
+    const inactive = ids() === 'A,D,C,E';
+    db.items.filter((it) => ['C', 'F'].includes(it.id)).forEach((it) => { it.active = false; });
+    const exhausted = ids() === 'A,D,E';
+    db.items.forEach((it) => { it.active = true; });
+    db.usage = [];
+    db.usage.push(record('A', addDays(date, -1)));
+    db.usage.push(record('A', addDays(date, 1), true));
+    const duplicate = ids() === 'A,B,C'; // 두 기준이 같은 그룹/의류여도 중복 없음
+    db.usage = [];
+    db.usage.push(record('C', addDays(date, -1)));
+    const wrap = ids() === 'C,A,B';
+    db.usage = [];
+    const empty = ids() === '';
+    db.usage.push(record('A', addDays(date, -1), true));
+    db.usage.push(record('D', addDays(date, 1)));
+    const correctKind = ids() === ''; // 전일 예정·익일 실제는 기준에서 제외
+    db.usage = [];
+    db.usage.push(record('A', addDays(date, -1)));
+    db.usage.push(record('D', addDays(date, 1), true));
+    db.usage.push(record('A', addDays(date, -1)));
+    db.usage.push(record('E', addDays(date, -4)));
+    db.usage.push(record('E', addDays(date, -3)));
+    go('#/day/' + date); render();
+    document.querySelector('.toast')?.remove();
+    return { date, standard, achieved, inactive, exhausted, duplicate, wrap, empty, correctKind };
+  });
+  await wait(100);
+  check('추천: 우선순위·목표 달성 포함·비활성 제외·교대 보충·후보 부족·중복·순환·기록 종류',
+    Object.entries(recommendationResult).filter(([key]) => key !== 'date').every(([, value]) => value), JSON.stringify(recommendationResult));
+  check('추천 의류 4벌·그룹 탭 위 표시', await page.evaluate(() => {
+    const section = document.querySelector('#dayRecommendations');
+    return section.querySelectorAll('tr.r1[data-add]').length === 4 &&
+      !!(section.compareDocumentPosition(document.querySelector('[data-pg]')) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }));
+  check('추천 화면: 기록·의류 추가 중복 제거, 제목 옆 버튼 3개 순서', await page.evaluate(() => {
+    const header = document.querySelector('.recommend-header');
+    return header.querySelector('.section-t').textContent === '추천의류' &&
+      [...header.querySelectorAll('button')].map((button) => button.id).join() === 'recommendDirection,recommendAchieved,daySearchToggle' &&
+      !document.querySelector('#app').textContent.includes('기록 없음') && !document.querySelector('#app').textContent.includes('의류 추가') &&
+      !document.querySelector('#wearDayStatus') && !document.querySelector('#app').textContent.includes('착용정보 확인 필요');
+  }));
+  check('추천: 목표 달성 의류에 횟수 안내·미달 의류에는 표시 없음', await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#dayRecommendations tr.r2')];
+    return rows.filter((row) => row.querySelector('.b-ok')).map((row) => row.dataset.add).join() === 'A,E' &&
+      rows.filter((row) => row.querySelector('.b-ok')).every((row) => row.querySelector('.b-ok').textContent === '목표 달성 · 2/2회');
+  }));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/day-recommendations-384.png'), fullPage: true });
+  check('추천 목록 384px 가로 넘침 없음', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const recommendedIds = () => page.evaluate(() => [...document.querySelectorAll('#dayRecommendations tr.r1[data-add]')].map((row) => row.dataset.add).join());
+  await click('#recommendAchieved');
+  check('목표 달성 포함 끄기 → 다음 후보로 4벌 보충', await recommendedIds() === 'D,B,F,C' && await page.evaluate(() =>
+    document.querySelector('#recommendAchieved').getAttribute('aria-checked') === 'false' && !document.querySelector('#dayRecommendations .b-ok')));
+  await click('#recommendDirection');
+  check('위 방향·목표 달성 제외 → 역순으로 보충', await recommendedIds() === 'D,C,F,B');
+  await click('#recommendAchieved');
+  check('위 방향·목표 달성 포함 → 위 의류 추천·그룹 처음에서 끝으로 순환', await recommendedIds() === 'A,D,C,F' && await page.evaluate(() =>
+    document.querySelector('#dayRecommendations').textContent.includes('전일 착용 그룹의 위 의류')));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/day-recommendations-above-384.png'), fullPage: true });
+  for (const width of [384, 360]) {
+    await page.setViewport({ width, height: 740, deviceScaleFactor: 2, isMobile: true });
+    check(width + 'px 추천 제목·버튼 한 줄 및 가로 넘침 없음', await page.evaluate(() => {
+      const header = document.querySelector('.recommend-header'), title = header.querySelector('.section-t').getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth && [...header.querySelectorAll('button')].every((button) => {
+        const rect = button.getBoundingClientRect(); return rect.top <= title.bottom && rect.bottom >= title.top && rect.right <= innerWidth;
+      });
+    }));
+  }
+  await page.setViewport({ width: 384, height: 740, deviceScaleFactor: 2, isMobile: true });
+  await click('#recommendAchieved');
+  const recommendationFixture = await page.evaluate(() => JSON.stringify(db));
+  await page.reload(); await wait(100);
+  check('추천 옵션 새로고침 유지', await page.evaluate(() => !dayRecommendationOptions.includeAchieved && dayRecommendationOptions.direction === 'above' &&
+    document.querySelector('#recommendAchieved').getAttribute('aria-checked') === 'false' && document.querySelector('#recommendDirection').getAttribute('aria-checked') === 'true'));
+  await page.evaluate((fixture) => { db = JSON.parse(fixture); render(); }, recommendationFixture);
+  await click('#recommendAchieved'); await click('#recommendDirection');
+  check('추천 스위치 복귀 → 원래 순서', await recommendedIds() === 'A,D,B,E');
+  await click('#daySearchToggle');
+  check('검색 중 추천 유지', await page.evaluate(() => !!document.querySelector('#dayClothesSearch') && document.querySelectorAll('#dayRecommendations tr.r1[data-add]').length === 4));
+  check('검색 중에도 추천 아래 그룹 목록 유지', await page.evaluate(() => !!document.querySelector('#dayGroupItems [data-pg]') &&
+    !!(document.querySelector('#daySearchResults').compareDocumentPosition(document.querySelector('#dayGroupItems')) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  await click('#dayRecommendations [data-add="B"]');
+  check('추천 클릭 → 선택 날짜 입력창', await page.evaluate((date) => document.querySelector('#uf [name="date"]').value === date, recommendationResult.date));
+  await page.evaluate(() => document.querySelector('#uf').requestSubmit()); await wait(100);
+  check('추천 실제 저장·체크 표시', await page.evaluate((date) => db.usage.some((u) => u.itemId === 'B' && u.date === date && !u.planned) &&
+    document.querySelector('#dayRecommendations [data-add="B"]').classList.contains('sel'), recommendationResult.date));
+  check('저장 후 별도 기록 목록 없이 추천·그룹 의류에 체크', await page.evaluate(() => !document.querySelector('#app tr[data-i]') &&
+    document.querySelector('#dayGroupItems [data-add="B"]').classList.contains('sel')));
+  await page.evaluate(() => {
+    daySearch.active = false; db.homeMode = 'table'; homeRecommendationsOpen = false;
+    db.dailyChecks = { start: todayStr(), none: [] };
+    db.usage.push({ id: 'HOME-A', itemId: 'A', date: addDays(todayStr(), -1), planned: false, seasonId: db.currentSeason[db.viewType] },
+      { id: 'HOME-D', itemId: 'D', date: addDays(todayStr(), 1), planned: true, seasonId: db.currentSeason[db.viewType] });
+    go('#/');
+  }); await wait(100);
+  check('홈 추천 버튼: 경고 바로 아래·기본 접힘', await page.evaluate(() =>
+    document.querySelector('#missingWear').nextElementSibling.id === 'homeRecommendationsToggle' && !document.querySelector('#homeRecommendations') &&
+    document.querySelector('#homeRecommendationsToggle').getAttribute('aria-expanded') === 'false'));
+  await click('#homeRecommendationsToggle');
+  check('홈 추천 펼치기: 오늘 기준 4벌', await page.evaluate(() => [...document.querySelectorAll('#homeRecommendations tr.r1[data-add]')].map((row) => row.dataset.add).join() === 'A,D,B,E' &&
+    document.querySelector('#homeRecommendationsToggle').getAttribute('aria-expanded') === 'true'));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/home-recommendations-384.png'), fullPage: true });
+  await click('#homeRecommendations [data-add="B"]');
+  check('홈 추천 클릭: 오늘 날짜로 착용 입력', await page.evaluate(() => document.querySelector('#uf [name="date"]').value === todayStr()));
+  await page.evaluate(() => document.querySelector('.modal-bg').remove());
+  await click('#homeRecommendationsToggle');
+  check('홈 추천 다시 누르면 접힘', await page.evaluate(() => !document.querySelector('#homeRecommendations')));
+  await page.evaluate(() => { db.dailyChecks.none.push(todayStr()); render(); });
+  check('미입력 경고가 없어도 추천 버튼 사용 가능', await page.evaluate(() => !document.querySelector('#missingWear') && !!document.querySelector('#homeRecommendationsToggle')));
+  await click('#homeRecommendationsToggle');
+  check('홈 추천 384px 가로 넘침 없음', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await click('#homeRecommendationsToggle');
+  check('전체표 Color → Dates → Model 및 날짜 관리', await page.evaluate(() => {
+    const headers = [...document.querySelectorAll('.sheet thead th')].map((th) => th.textContent);
+    const color = headers.indexOf('Color'), row = document.querySelector('.sheet [data-i="A"]');
+    const correct = headers[color + 1] === 'Dates' && headers[color + 2] === 'Model' && !!row.children[color + 1].dataset.dm;
+    row.children[color + 1].click();
+    return correct && !!document.querySelector('#dmAdd');
+  }));
+  await page.evaluate(() => document.querySelector('.modal-bg')?.remove());
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/home-table-dates-384.png'), fullPage: true });
+  await page.evaluate((original) => { db = JSON.parse(original); save(); }, recommendationOriginal);
+
+  // 달력: 사용자가 없음 확인한 날만 X, 빈 날짜·실제·예정은 기존 표시 유지.
+  const calendarOriginal = await page.evaluate(() => JSON.stringify(db));
+  const calendarDates = await page.evaluate(() => {
+    const month = addDays(todayStr().slice(0, 7) + '-01', -1).slice(0, 7);
+    const dates = ['05', '06', '07', '08'].map((day) => month + '-' + day);
+    const type = windowYear('FW', dates[0]) != null ? 'FW' : 'SS', it = db.items.find((item) => item.type === type);
+    db.usage = db.usage.filter((u) => !dates.includes(u.date));
+    db.dailyChecks = { start: month + '-01', none: [dates[0]] };
+    db.usage.push({ id: 'CAL-PLAN', itemId: it.id, date: dates[2], planned: true, seasonId: seasonForDate(db, type, dates[2]) },
+      { id: 'CAL-REAL', itemId: it.id, date: dates[3], planned: false, seasonId: seasonForDate(db, type, dates[3]) });
+    db.viewType = type; save(); go('#/cal/' + month);
+    return { month, none: dates[0], blank: dates[1], planned: dates[2], actual: dates[3], itemId: it.id };
+  }); await wait(100);
+  check('달력: 없음 확인만 X·미입력은 빈칸·예정/실제 색상 유지', await page.evaluate((dates) => {
+    const cell = (date) => document.querySelector('.cal [data-d="' + date + '"]');
+    return cell(dates.none).querySelector('.no-wear')?.textContent === 'X' && !cell(dates.blank).querySelector('.no-wear') &&
+      !cell(dates.blank).querySelector('.dots i') && !!cell(dates.planned).querySelector('.dots i.p') &&
+      !cell(dates.planned).querySelector('.no-wear') && !!cell(dates.actual).querySelector('.dots i:not(.p)') && !cell(dates.actual).querySelector('.no-wear');
+  }, calendarDates));
+  for (const type of ['FW', 'SS']) {
+    await page.evaluate((value) => { db.viewType = value; render(); }, type);
+    check('달력: ' + type + '에서 없음 확인 X 공통 표시', await page.evaluate((date) => !!document.querySelector('.cal [data-d="' + date + '"] .no-wear'), calendarDates.none));
+  }
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/calendar-no-wear-384.png'), fullPage: true });
+  check('달력 X 표시 384px 가로 넘침 없음', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.reload(); await wait(100);
+  check('달력 X 새로고침 유지', await page.evaluate((date) => !!document.querySelector('.cal [data-d="' + date + '"] .no-wear'), calendarDates.none));
+  await page.evaluate(({ date, itemId }) => { addUsage(itemId, date, { silent: true }); render(); }, { date: calendarDates.none, itemId: calendarDates.itemId });
+  check('달력: 실제 착용 추가 시 없음 확인 해제·X 제거', await page.evaluate((date) => !db.dailyChecks.none.includes(date) && !document.querySelector('.cal [data-d="' + date + '"] .no-wear'), calendarDates.none));
+  await click('.cal [data-d="' + calendarDates.none + '"]'); await wait(100);
+  check('달력: X 날짜도 선택한 날짜 입력 화면으로 이동', await page.evaluate((date) => location.hash === '#/day/' + date, calendarDates.none));
+  await page.evaluate((original) => { db = JSON.parse(original); save(); }, calendarOriginal);
 
   check('전체 과정 오류 없음', errors.length === 0, errors.join(' | '));
   await browser.close();

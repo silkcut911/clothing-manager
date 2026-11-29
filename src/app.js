@@ -416,6 +416,7 @@ function bindHomeSearch() {
   };
   updateSearchResults();
 }
+let homeRecommendationsOpen = false;
 function viewHome() {
   setTop({ title: 'Silk Wardrobe', seg: true, brand: true }); // 앱 이름: 대문자 + 넓은 자간(사용자 결정 C안)
   setNav('home');
@@ -428,6 +429,8 @@ function viewHome() {
   let h = banners('top');
   const missing = missingWearDays(db);
   if (missing.length) h += `<button class="missing-wear" id="missingWear" aria-label="착용정보 미입력 ${missing.length}일. 미확인 날짜 전체 보기"><span id="missingWearText"></span></button>`;
+  h += `<button class="btn sm${homeRecommendationsOpen ? ' pri' : ''}" id="homeRecommendationsToggle" aria-expanded="${homeRecommendationsOpen}" aria-controls="homeRecommendations" style="margin-bottom:10px">추천의류 ${homeRecommendationsOpen ? '▴' : '▾'}</button>`;
+  if (homeRecommendationsOpen) h += `<section id="homeRecommendations"><div class="section-t">오늘 추천의류 · ${md(todayStr())}</div>${recommendationListHtml(todayStr(), dayRecommendations(todayStr()))}</section>`;
   let stats = '';
   if (!prog) {
     h += `<div class="card"><div class="title">${type} 진행중인 시즌이 없습니다</div><p class="muted">설정 → ${type} 시즌에서 새 시즌을 만들고 시작하세요. 지난 시즌은 [지난 시즌 보기]로 볼 수 있습니다.</p><a class="btn pri" href="#/settings">설정으로</a></div>`;
@@ -467,7 +470,7 @@ function viewHome() {
     <label for="clothesSearch">의류 검색</label><input id="clothesSearch" type="search" value="${esc(homeSearch.query)}" placeholder="예: Barbour Navy" autocomplete="off" aria-controls="searchResults">
     <div class="row" style="margin-top:8px"><select id="searchScope" aria-label="검색 범위" style="flex:1"><option value="current" ${homeSearch.scope === 'current' ? 'selected' : ''}>현재 ${type}</option><option value="all" ${homeSearch.scope === 'all' ? 'selected' : ''}>FW·SS 전체</option></select><button class="btn sm" id="clearSearch">검색 초기화</button></div>
     <div class="muted" style="margin-top:6px">여러 단어를 입력하면 모두 포함된 의류를 찾습니다. 비활성 의류도 포함합니다.</div></div><div id="searchResults"></div>`;
-  else if (mode === 'table') h += homeTable(groups);
+  else if (mode === 'table') h += homeTable(groups, true);
   else {
     for (const g of groups) {
       const items = groupItems(g.id);
@@ -485,6 +488,10 @@ function viewHome() {
   h += stats + banners('bottom');
   $app.innerHTML = h;
   document.getElementById('missingWear')?.addEventListener('click', () => go('#/checks'));
+  document.getElementById('homeRecommendationsToggle').onclick = () => {
+    const restore = keepScroll(); homeRecommendationsOpen = !homeRecommendationsOpen; restore();
+  };
+  $app.querySelectorAll('#homeRecommendations [data-add]').forEach((row) => (row.onclick = () => askUsage(row.dataset.add, todayStr())));
   fitMissingWearSummary();
   $app.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => go('#/group/' + b.dataset.g)));
   $app.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => {
@@ -508,8 +515,9 @@ function viewHome() {
   }
 }
 // 출력물과 같은 형식의 전체 표: 그룹 머리줄(집계) + 의류 행(옷 색으로 칠함) + 사용일 열
-function homeTable(groups) {
-  const cols = ['Cur', 'Tg', 'NX', 'Yr', 'Brand', 'Color', 'Model', 'Hood', 'Length', 'Fit', 'Pad', 'Pocket', 'Material', 'Type', '달성', 'Dates'];
+function homeTable(groups, datesAfterColor = false) {
+  const cols = ['Cur', 'Tg', 'NX', 'Yr', 'Brand', 'Color', 'Model', 'Hood', 'Length', 'Fit', 'Pad', 'Pocket', 'Material', 'Type', '달성'];
+  cols.splice(datesAfterColor ? 6 : cols.length, 0, 'Dates');
   let t = `<div class="tblwrap"><table class="sheet"><thead><tr>${cols.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>`;
   for (const g of groups) {
     const items = groupItems(g.id);
@@ -523,12 +531,13 @@ function homeTable(groups) {
       const strong = it.active ? `background:${hex};color:${textOn(hex)}` : 'background:#2c2c2c;color:#aaa';
       const dates = [...s.used, ...s.planned].sort((a, b) => a.date.localeCompare(b.date))
         .map((u) => (u.planned ? planSpan(u) : md(u.date))).join(' ');
+      const datesCell = `<td class="dt" data-dm="${it.id}">${dates || '<span class="muted">+</span>'}</td>`;
       t += `<tr data-i="${it.id}" class="${it.active ? '' : 'off'}" style="background:${rowBg}">
         <td class="num">${s.cur || '-'}</td><td class="num">${esc(it.tg)}</td><td>${esc(it.nx)}</td><td class="num">${yr2(it.yr)}</td>
-        <td style="${strong}" class="b">${esc(it.brand)}</td><td style="${strong}">${esc(it.color)}</td><td>${esc(it.model)}</td>
+        <td style="${strong}" class="b">${esc(it.brand)}</td><td style="${strong}">${esc(it.color)}</td>${datesAfterColor ? datesCell : ''}<td>${esc(it.model)}</td>
         <td>${esc(it.hood)}</td><td>${esc(it.length)}</td><td>${esc(it.fit)}</td><td>${esc(it.pad)}</td><td>${esc(it.pocket)}</td>
         <td>${esc(it.material)}</td><td class="b">${esc(it.kind)}</td>
-        <td class="chk">${s.achieved ? '<i></i>' : '-'}</td><td class="dt" data-dm="${it.id}">${dates || '<span class="muted">+</span>'}</td></tr>`;
+        <td class="chk">${s.achieved ? '<i></i>' : '-'}</td>${datesAfterColor ? '' : datesCell}</tr>`;
     }
   }
   return t + `</tbody></table></div><div class="muted" style="margin:4px 2px 0">좌우로 밀어서 보세요 · Dates 칸을 누르면 날짜 입력·변경 · 다른 칸을 누르면 상세 · 빨간 날짜 = 계획</div>`;
@@ -889,6 +898,74 @@ function markNoWear(date) {
 }
 let pickGroup = null;
 const daySearch = { active: false, query: '', scope: 'current' };
+const DAY_RECOMMENDATION_KEY = 'clothes-day-recommendations-v1';
+const dayRecommendationOptions = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DAY_RECOMMENDATION_KEY)) || {};
+    return { includeAchieved: saved.includeAchieved !== false, direction: saved.direction === 'above' ? 'above' : 'next' };
+  } catch (e) { return { includeAchieved: true, direction: 'next' }; }
+})();
+function saveDayRecommendationOptions() {
+  try { localStorage.setItem(DAY_RECOMMENDATION_KEY, JSON.stringify(dayRecommendationOptions)); }
+  catch (e) { toast('추천 설정을 저장하지 못했습니다.'); }
+}
+// 전일 실제 / 익일 예정 → 선택한 방향으로 각 그룹을 번갈아 탐색한다.
+function dayRecommendations(date) {
+  const anchors = (day, planned) => [...new Set(db.usage
+    .filter((u) => u.date === day && !!u.planned === planned).map((u) => u.itemId))]
+    .map(itemById).filter(Boolean);
+  const previous = anchors(addDays(date, -1), false), next = anchors(addDays(date, 1), true);
+  const selected = [], seen = new Set();
+  const add = (it, reason) => {
+    if (!it.active || seen.has(it.id) || windowYear(it.type, date) == null) return false;
+    if (!dayRecommendationOptions.includeAchieved && itemStats(db, it).achieved) return false;
+    seen.add(it.id); selected.push({ it, reason }); return true;
+  };
+  for (const [items, reason] of [[previous, '전일 착용'], [next, '익일 예정']]) {
+    for (const it of items) {
+      add(it, reason);
+      if (selected.length === 4) return selected;
+    }
+  }
+  // 끝에 도달하면 그룹 처음으로 돌아오되, 각 후보는 한 번씩만 살핀다.
+  const following = (items) => {
+    const lists = items.map((it) => {
+      const group = groupItems(it.groupId), at = group.findIndex((i) => i.id === it.id);
+      return dayRecommendationOptions.direction === 'above'
+        ? group.slice(0, at).reverse().concat(group.slice(at + 1).reverse())
+        : group.slice(at + 1).concat(group.slice(0, at));
+    });
+    const queue = [];
+    for (let n = 0; lists.some((list) => n < list.length); n++) {
+      for (const list of lists) if (list[n]) queue.push(list[n]);
+    }
+    return queue;
+  };
+  const queues = [following(previous), following(next)];
+  while (selected.length < 4 && queues.some((queue) => queue.length)) {
+    for (const [i, queue] of queues.entries()) {
+      while (queue.length) {
+        const direction = dayRecommendationOptions.direction === 'above' ? '위 의류' : '다음 의류';
+        if (add(queue.shift(), `${i === 0 ? '전일 착용' : '익일 예정'} 그룹의 ${direction}`)) break;
+      }
+      if (selected.length === 4) break;
+    }
+  }
+  return selected;
+}
+function recommendationListHtml(date, recommendations) {
+  return recommendations.length ? `<div class="clist">` + itemTable(recommendations, {
+    rowAttr: (it) => `data-add="${esc(it.id)}"`,
+    sub: (it, { reason }) => {
+      const s = itemStats(db, it);
+      return (s.achieved ? `<span class="badge b-ok" style="margin:0 4px 0 0">목표 달성 · ${s.cur}/${esc(it.tg)}회</span>` : '') +
+        `${esc(reason)} · ${esc(groupById(it.groupId)?.name)}`;
+    },
+    rowClass: (it) => db.usage.some((u) => u.date === date && u.itemId === it.id) ? 'sel' : '',
+    right: (it) => { const n = db.usage.filter((u) => u.date === date && u.itemId === it.id).length;
+      return `<span class="wear ${n ? 'done' : ''}">${n ? '✓' + (n > 1 ? n : '') : '+'}</span>`; },
+  }) + `</div>` : '<div class="card muted">전일 착용·익일 예정 기록에서 추천할 의류가 없습니다.</div>';
+}
 function updateDaySearch(date) {
   const target = document.getElementById('daySearchResults');
   if (!target) return;
@@ -927,23 +1004,18 @@ function viewDay(date) {
       <button class="btn" id="next">›</button></div>
       <div class="muted" style="text-align:center;margin-top:6px">${weekday(date)}요일 ${label ? `· <b>${label}</b>` : ''}${date !== todayStr() ? ' · <a href="#/day">오늘로</a>' : ''}</div></div>
     `;
-  if (!isFuture && date >= addDays(todayStr(), -365 * 5)) {
-    const noWear = db.dailyChecks.none.includes(date), real = recs.some(({ u }) => !u.planned), planned = recs.some(({ u }) => u.planned);
-    h += `<div class="card" id="wearDayStatus"><div class="row"><span class="grow">${noWear ? '착용 의류 없음 · 확인 완료' : real ? '실제 착용 기록 있음' : '착용정보 확인 필요'}</span>${noWear ? '<button class="btn sm" id="noWearCancel">확인 취소</button>' : `<button class="btn sm" id="noWearConfirm" ${real || planned ? 'disabled' : ''}>착용 의류 없음</button>`}</div>${planned ? '<div class="muted" style="margin-top:6px">착용예정은 실제 착용 확정·예정 변경·삭제로 먼저 처리하세요.</div>' : ''}</div>`;
-  }
-  h += `<div class="section-t">${md(date)} 기록 (${recs.length})</div>`;
-  h += recs.length ? `<div class="clist">` + itemTable(recs, {
-    rowAttr: (it) => `data-i="${it.id}"`,
-    sub: (it, { u }) => (u.planned ? '<span class="badge b-plan" style="margin:0 4px 0 0">계획</span>' : '<span class="badge b-new" style="margin:0 4px 0 0">실제</span>') +
-      esc(groupById(it.groupId)?.name) + (u.memo ? ' · ' + esc(u.memo) : ''),
-    right: (it, { u }) => `<button class="wear done" style="color:var(--bad)" data-del="${u.id}" aria-label="삭제">×</button>`,
-  }) + `</div>` : '<div class="card muted">기록 없음</div>';
-  h += `<div class="row" style="margin:14px 2px 6px"><span class="section-t grow" style="margin:0">의류 추가</span><button class="btn sm${daySearch.active ? ' pri' : ''}" id="daySearchToggle" aria-pressed="${daySearch.active}">검색</button></div>
-    <div class="muted" style="margin-bottom:8px">누르면 날짜·실제/계획 선택</div>`;
+  const recommendations = dayRecommendations(date);
+  h += `<section id="dayRecommendations"><div class="recommend-header">
+    <span class="section-t grow">추천의류</span>
+    <button class="btn sm${dayRecommendationOptions.direction === 'above' ? ' pri' : ''}" id="recommendDirection" role="switch" aria-label="위 의류 추천" aria-checked="${dayRecommendationOptions.direction === 'above'}" title="${dayRecommendationOptions.direction === 'above' ? '그룹 위쪽 의류 추천' : '그룹 다음 의류 추천'}">추천 순서 ${dayRecommendationOptions.direction === 'above' ? '↑' : '↓'}</button>
+    <button class="btn sm${dayRecommendationOptions.includeAchieved ? ' pri' : ''}" id="recommendAchieved" role="switch" aria-checked="${dayRecommendationOptions.includeAchieved}" title="${dayRecommendationOptions.includeAchieved ? '목표 달성 의류 포함 중' : '목표 달성 의류 제외 중'}">완료 의류 포함</button>
+    <button class="btn sm${daySearch.active ? ' pri' : ''}" id="daySearchToggle" aria-pressed="${daySearch.active}">검색</button></div>`;
+  h += recommendationListHtml(date, recommendations);
+  h += `</section>`;
   if (daySearch.active) h += `<div class="card form"><label for="dayClothesSearch">의류 검색</label>
     <input id="dayClothesSearch" type="search" value="${esc(daySearch.query)}" placeholder="예: Barbour Navy" autocomplete="off" aria-controls="daySearchResults">
     <div class="row" style="margin-top:8px"><select id="daySearchScope" aria-label="검색 범위" style="flex:1"><option value="current" ${daySearch.scope === 'current' ? 'selected' : ''}>현재 ${db.viewType}</option><option value="all" ${daySearch.scope === 'all' ? 'selected' : ''}>FW·SS 전체</option></select><button class="btn sm" id="daySearchClear">검색 초기화</button></div></div><div id="daySearchResults"></div>`;
-  else {
+  h += `<section id="dayGroupItems"><div class="section-t">그룹별 의류</div>`;
   h += `<div class="tabs">${groups.map((g) => `<button data-pg="${g.id}" class="${g.id === pickGroup ? 'on' : ''}">${esc(g.name)}</button>`).join('')}</div>`;
   const cands = pickGroup ? groupItems(pickGroup).filter((i) => i.active) : [];
   const nOn = (it) => recs.filter((r) => r.it.id === it.id).length;
@@ -952,13 +1024,23 @@ function viewDay(date) {
     rowClass: (it) => (nOn(it) ? 'sel' : ''),
     right: (it) => { const n = nOn(it); return `<span class="wear ${n ? 'done' : ''}">${n ? '✓' + (n > 1 ? n : '') : '+'}</span>`; },
   }) + `</div>` : '<div class="empty">활성 의류가 없습니다.</div>';
-  }
+  h += `</section>`;
   h += lastYearHtml(date, db.viewType, '작년 이날');
   $app.innerHTML = h;
   const to = (d) => go('#/day/' + d);
   document.getElementById('prev').onclick = () => to(addDays(date, -1));
   document.getElementById('next').onclick = () => to(addDays(date, 1));
   document.getElementById('dt').onchange = (e) => e.target.value && to(e.target.value);
+  document.getElementById('recommendAchieved').onclick = () => {
+    const restore = keepScroll();
+    dayRecommendationOptions.includeAchieved = !dayRecommendationOptions.includeAchieved;
+    saveDayRecommendationOptions(); restore();
+  };
+  document.getElementById('recommendDirection').onclick = () => {
+    const restore = keepScroll();
+    dayRecommendationOptions.direction = dayRecommendationOptions.direction === 'above' ? 'next' : 'above';
+    saveDayRecommendationOptions(); restore();
+  };
   document.getElementById('daySearchToggle').onclick = () => {
     daySearch.active = !daySearch.active; render();
     if (daySearch.active) document.getElementById('dayClothesSearch').focus();
@@ -972,14 +1054,8 @@ function viewDay(date) {
     document.getElementById('daySearchClear').onclick = () => { daySearch.query = ''; daySearch.active = false; render(); };
     updateDaySearch(date);
   }
-  document.getElementById('noWearConfirm')?.addEventListener('click', () => markNoWear(date));
-  document.getElementById('noWearCancel')?.addEventListener('click', () => {
-    db.dailyChecks.none = db.dailyChecks.none.filter((d) => d !== date); save(); render();
-  });
   $app.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { pickGroup = b.dataset.pg; render(); }));
   $app.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => askUsage(b.dataset.add, date)));
-  $app.querySelectorAll('tr[data-i]').forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest('[data-del]')) go('#/item/' + tr.dataset.i); }));
-  $app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { removeUsage(b.dataset.del); render(); }));
 }
 
 // ---------- 달력 ----------
@@ -998,6 +1074,7 @@ function viewCal(ym) {
     if (it && it.type === db.viewType) (byDate[u.date] ||= []).push({ u, it });
   }
   const today = todayStr();
+  const noWearDates = new Set(db.dailyChecks.none);
   let monthCnt = 0;
   let h = `<div class="row" style="margin-bottom:8px"><button class="btn" id="pm">‹</button><div class="grow title" style="text-align:center;font-size:17px">${y}년 ${m}월</div><button class="btn" id="nm">›</button></div>
     <div class="cal">${WEEK.map((w) => `<div class="h">${w}</div>`).join('')}`;
@@ -1008,10 +1085,11 @@ function viewCal(ym) {
     if (inMonth) monthCnt += recs.filter((r) => !r.u.planned).length;
     h += `<button class="d ${inMonth ? '' : 'out'} ${d === today ? 'today' : ''}" data-d="${d}">
       <span>${Number(d.slice(8))}</span>
+      ${noWearDates.has(d) ? '<span class="no-wear" aria-label="착용 의류 없음 확인" title="착용 의류 없음 확인">X</span>' : ''}
       <span class="dots">${recs.slice(0, 6).map(({ u, it }) => `<i class="${u.planned ? 'p' : ''}" style="${chipStyle(it)}"></i>`).join('')}</span></button>`;
     if (i === 34 && addDays(start, 35).slice(0, 7) !== ym) break;
   }
-  h += `</div><div class="muted" style="margin-top:8px">${m}월 착용 ${monthCnt}회 · 칸의 색 = 입은 옷 색상, 점선 = 착용예정 · 날짜를 누르면 기록 화면</div>`;
+  h += `</div><div class="muted" style="margin-top:8px">${m}월 착용 ${monthCnt}회 · 칸의 색 = 입은 옷 색상, 점선 = 착용예정, X = 착용 의류 없음 확인 · 날짜를 누르면 기록 화면</div>`;
   $app.innerHTML = h;
   document.getElementById('pm').onclick = () => go('#/cal/' + fmt(prevYm));
   document.getElementById('nm').onclick = () => go('#/cal/' + fmt(nextYm));
