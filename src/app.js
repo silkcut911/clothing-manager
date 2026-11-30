@@ -1006,14 +1006,20 @@ function viewDay(date) {
       <button class="btn" id="next">›</button></div>
       <div class="muted" style="text-align:center;margin-top:6px">${weekday(date)}요일 ${label ? `· <b>${label}</b>` : ''}${date !== todayStr() ? ' · <a href="#/day">오늘로</a>' : ''}</div></div>
     `;
-  const recommendations = dayRecommendations(date);
-  h += `<section id="dayRecommendations"><div class="recommend-header">
-    <span class="section-t grow">추천의류</span>
-    <button class="btn sm${dayRecommendationOptions.direction === 'above' ? ' pri' : ''}" id="recommendDirection" role="switch" aria-label="위 의류 추천" aria-checked="${dayRecommendationOptions.direction === 'above'}" title="${dayRecommendationOptions.direction === 'above' ? '그룹 위쪽 의류 추천' : '그룹 다음 의류 추천'}">추천 순서 ${dayRecommendationOptions.direction === 'above' ? '↑' : '↓'}</button>
-    <button class="btn sm${dayRecommendationOptions.includeAchieved ? ' pri' : ''}" id="recommendAchieved" role="switch" aria-checked="${dayRecommendationOptions.includeAchieved}" title="${dayRecommendationOptions.includeAchieved ? '목표 달성 의류 포함 중' : '목표 달성 의류 제외 중'}">완료 의류 포함</button>
-    <button class="btn sm${daySearch.active ? ' pri' : ''}" id="daySearchToggle" aria-pressed="${daySearch.active}">검색</button></div>`;
-  h += recommendationListHtml(date, recommendations);
-  h += `</section>`;
+  if (recs.length) h += `<section id="dayWear"><div class="section-t">${md(date)} 착용 의류</div>${wearListHtml(recs.map(({ u }) => u))}</section>`;
+  const showRecommendations = date >= todayStr() || !recs.length;
+  if (showRecommendations) {
+    const recommendations = dayRecommendations(date);
+    h += `<section id="dayRecommendations"><div class="recommend-header">
+      <span class="section-t grow">추천의류</span>
+      <button class="btn sm${dayRecommendationOptions.direction === 'above' ? ' pri' : ''}" id="recommendDirection" role="switch" aria-label="위 의류 추천" aria-checked="${dayRecommendationOptions.direction === 'above'}" title="${dayRecommendationOptions.direction === 'above' ? '그룹 위쪽 의류 추천' : '그룹 다음 의류 추천'}">추천 순서 ${dayRecommendationOptions.direction === 'above' ? '↑' : '↓'}</button>
+      <button class="btn sm${dayRecommendationOptions.includeAchieved ? ' pri' : ''}" id="recommendAchieved" role="switch" aria-checked="${dayRecommendationOptions.includeAchieved}" title="${dayRecommendationOptions.includeAchieved ? '목표 달성 의류 포함 중' : '목표 달성 의류 제외 중'}">완료 의류 포함</button>
+      <button class="btn sm${daySearch.active ? ' pri' : ''}" id="daySearchToggle" aria-pressed="${daySearch.active}">검색</button></div>`;
+    h += recommendationListHtml(date, recommendations);
+    h += `</section>`;
+  } else {
+    h += `<div class="row" style="justify-content:flex-end;margin-bottom:6px"><button class="btn sm${daySearch.active ? ' pri' : ''}" id="daySearchToggle" aria-pressed="${daySearch.active}">검색</button></div>`;
+  }
   if (daySearch.active) h += `<div class="card form"><label for="dayClothesSearch">의류 검색</label>
     <input id="dayClothesSearch" type="search" value="${esc(daySearch.query)}" placeholder="예: Barbour Navy" autocomplete="off" aria-controls="daySearchResults">
     <div class="row" style="margin-top:8px"><select id="daySearchScope" aria-label="검색 범위" style="flex:1"><option value="current" ${daySearch.scope === 'current' ? 'selected' : ''}>현재 ${db.viewType}</option><option value="all" ${daySearch.scope === 'all' ? 'selected' : ''}>FW·SS 전체</option></select><button class="btn sm" id="daySearchClear">검색 초기화</button></div></div><div id="daySearchResults"></div>`;
@@ -1033,16 +1039,16 @@ function viewDay(date) {
   document.getElementById('prev').onclick = () => to(addDays(date, -1));
   document.getElementById('next').onclick = () => to(addDays(date, 1));
   document.getElementById('dt').onchange = (e) => e.target.value && to(e.target.value);
-  document.getElementById('recommendAchieved').onclick = () => {
+  document.getElementById('recommendAchieved')?.addEventListener('click', () => {
     const restore = keepScroll();
     dayRecommendationOptions.includeAchieved = !dayRecommendationOptions.includeAchieved;
     saveDayRecommendationOptions(); restore();
-  };
-  document.getElementById('recommendDirection').onclick = () => {
+  });
+  document.getElementById('recommendDirection')?.addEventListener('click', () => {
     const restore = keepScroll();
     dayRecommendationOptions.direction = dayRecommendationOptions.direction === 'above' ? 'next' : 'above';
     saveDayRecommendationOptions(); restore();
-  };
+  });
   document.getElementById('daySearchToggle').onclick = () => {
     daySearch.active = !daySearch.active; render();
     if (daySearch.active) document.getElementById('dayClothesSearch').focus();
