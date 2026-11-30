@@ -1087,9 +1087,11 @@ function viewCal(ym) {
   if (calendarSelectedDate.slice(0, 7) !== ym) calendarSelectedDate = today.slice(0, 7) === ym ? today : ym + '-01';
   const selected = calendarSelectedDate;
   const selectedRecords = (byDate[selected] || []).map(({ u }) => u).sort((a, b) => Number(a.planned) - Number(b.planned));
+  const showRecommendations = selected >= today || !selectedRecords.length;
   let monthCnt = 0;
-  let h = `<section id="calendarWear"><div class="row"><div class="section-t grow">${selected} (${weekday(selected)}) · 옷</div><a class="btn sm" href="#/day/${selected}">착용 입력</a></div>${wearListHtml(selectedRecords, noWearDates.has(selected) ? '착용 의류 없음으로 확인한 날짜입니다.' : '등록된 옷이 없습니다.')}</section>
-    <div class="row" style="margin-bottom:8px"><button class="btn" id="pm">‹</button><div class="grow title" style="text-align:center;font-size:17px">${y}년 ${m}월</div><button class="btn" id="nm">›</button></div>
+  let h = `<section id="calendarWear"><div class="row"><div class="section-t grow">${selected} (${weekday(selected)}) · 옷</div><a class="btn sm" href="#/day/${selected}">${selected > today ? '계획 입력' : '착용 입력'}</a></div>${wearListHtml(selectedRecords, noWearDates.has(selected) ? '착용 의류 없음으로 확인한 날짜입니다.' : '등록된 옷이 없습니다.')}</section>`;
+  if (showRecommendations) h += `<section id="calendarRecommendations"><div class="section-t">추천의류</div>${recommendationListHtml(selected, dayRecommendations(selected))}</section>`;
+  h += `<div class="row" style="margin-bottom:8px"><button class="btn" id="pm">‹</button><div class="grow title" style="text-align:center;font-size:17px">${y}년 ${m}월</div><button class="btn" id="nm">›</button></div>
     <div class="cal">${WEEK.map((w) => `<div class="h">${w}</div>`).join('')}`;
   for (let i = 0; i < 42; i++) {
     const d = addDays(start, i);
@@ -1106,6 +1108,7 @@ function viewCal(ym) {
   $app.innerHTML = h;
   document.getElementById('pm').onclick = () => go('#/cal/' + fmt(prevYm));
   document.getElementById('nm').onclick = () => go('#/cal/' + fmt(nextYm));
+  $app.querySelectorAll('#calendarRecommendations [data-add]').forEach((row) => (row.onclick = () => askUsage(row.dataset.add, selected)));
   $app.querySelectorAll('.cal [data-d]').forEach((b) => (b.onclick = () => {
     calendarSelectedDate = b.dataset.d;
     if (calendarSelectedDate.slice(0, 7) !== ym) go('#/cal/' + calendarSelectedDate.slice(0, 7));

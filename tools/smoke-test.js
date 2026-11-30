@@ -731,9 +731,10 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   await page.screenshot({ path: path.resolve(__dirname, '../dist/calendar-wear-384.png'), fullPage: true });
   await click('.cal [data-d="' + calendarDates.blank + '"]');
   check('달력: 빈 날짜 선택 시 이전 옷 제거', await page.evaluate(() => !document.querySelector('#calendarWear [data-wear]') && document.querySelector('#calendarWear').textContent.includes('등록된 옷이 없습니다.')));
+  check('달력: 빈 과거 날짜에도 추천 영역 표시', await page.evaluate(() => !!document.querySelector('#calendarRecommendations')));
   await click('.cal [data-d="' + calendarDates.actual + '"]');
   check('달력 과거 날짜 선택: 상단에 옷 표시·추천 없음', await page.evaluate(() =>
-    !!document.querySelector('#calendarWear [data-wear]') && !document.querySelector('#dayRecommendations') &&
+    !!document.querySelector('#calendarWear [data-wear]') && !document.querySelector('#calendarRecommendations') &&
     document.querySelector('#app').firstElementChild.id === 'calendarWear'));
   await click('#calendarWear .btn'); await wait(100);
   check('달력에서 과거 기록 화면 이동: 등록 옷이 상단·추천 없음', await page.evaluate(() =>
@@ -741,6 +742,36 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     document.querySelector('#app').children[1].id === 'dayWear'));
   await page.goto(URL + '#/day/' + calendarDates.blank); await wait(100);
   check('빈 과거 날짜는 추천 유지', await page.evaluate(() => !document.querySelector('#dayWear') && !!document.querySelector('#dayRecommendations')));
+  const futureCalendar = await page.evaluate(() => {
+    const date = addDays(todayStr(), 1);
+    const type = windowYear('FW', date) != null ? 'FW' : 'SS';
+    const it = db.items.find((it) => it.type === type && it.active);
+    db.viewType = type; db.usage = [{ id: 'CAL-FUTURE-ANCHOR', itemId: it.id, date: todayStr(), planned: false }];
+    calendarSelectedDate = date; go('#/cal/' + date.slice(0, 7));
+    return { date, itemId: it.id };
+  }); await wait(100);
+  check('달력: 미입력 미래 날짜에 추천 옷과 계획 입력 표시', await page.evaluate(({ date }) =>
+    !document.querySelector('#calendarWear [data-wear]') && !!document.querySelector('#calendarRecommendations [data-add]') &&
+    document.querySelector('#calendarWear .btn').textContent === '계획 입력' &&
+    document.querySelector('#calendarWear .btn').getAttribute('href') === '#/day/' + date, futureCalendar));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/calendar-future-empty-384.png'), fullPage: true });
+  await click('#calendarRecommendations [data-add="' + futureCalendar.itemId + '"]');
+  check('달력 추천 클릭: 선택한 미래 날짜·계획으로 입력창 열림', await page.evaluate(({ date }) =>
+    document.querySelector('#uf [name="date"]').value === date && document.querySelector('#uf [data-k="plan"]').classList.contains('on'), futureCalendar));
+  await page.evaluate(() => document.querySelector('#uf').requestSubmit()); await wait(100);
+  check('달력: 미래 계획 저장 후 상단 계획·달력 점선·추천 유지', await page.evaluate(({ date, itemId }) =>
+    db.usage.some((u) => u.date === date && u.itemId === itemId && u.planned) &&
+    document.querySelector('#calendarWear [data-wear]')?.textContent.includes('계획') &&
+    !!document.querySelector('.cal [data-d="' + date + '"] .dots .p') && !!document.querySelector('#calendarRecommendations'), futureCalendar));
+  check('달력 미래 날짜 384px 가로 넘침 없음', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/calendar-future-planned-384.png'), fullPage: true });
+  await page.evaluate(() => { db.usage = []; render(); });
+  check('달력: 추천 근거가 없어도 빈 결과 안내와 계획 입력 제공', await page.evaluate(() =>
+    document.querySelector('#calendarRecommendations').textContent.includes('추천할 의류가 없습니다.') &&
+    document.querySelector('#calendarWear .btn').textContent === '계획 입력'));
+  await click('#calendarWear .btn'); await wait(100);
+  check('달력 계획 입력: 선택한 날짜의 그룹별 의류 선택 가능', await page.evaluate(({ date }) =>
+    document.querySelector('#dt').value === date && !!document.querySelector('#dayGroupItems [data-add]'), futureCalendar));
   await page.evaluate((original) => { db = JSON.parse(original); save(); }, calendarOriginal);
 
   check('전체 과정 오류 없음', errors.length === 0, errors.join(' | '));
