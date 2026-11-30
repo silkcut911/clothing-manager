@@ -361,9 +361,10 @@ function setNav(active) {
 
 function render() {
   document.querySelector('.fab')?.remove();
-  const [, view, arg] = (location.hash || '#/').split('/');
-  const views = { '': viewHome, group: viewGroup, item: viewItem, day: viewDay, checks: viewWearChecks, cal: viewCal, settings: viewSettings, end: viewEnd, past: viewPast };
-  (views[view] || viewHome)(arg ? decodeURIComponent(arg) : undefined);
+  const [, view, arg, mode] = (location.hash || '#/').split('/');
+  const views = { '': viewHome, group: viewGroup, item: viewItem, day: viewDay, wear: viewWear, checks: viewWearChecks, cal: viewCal, settings: viewSettings, end: viewEnd, past: viewPast };
+  if (view === 'day') viewDay(arg ? decodeURIComponent(arg) : undefined, mode === 'input');
+  else (views[view] || viewHome)(arg ? decodeURIComponent(arg) : undefined);
   window.scrollTo(0, !view && homeSearch.active ? homeSearch.scrollY : 0);
 }
 
@@ -990,7 +991,7 @@ function updateDaySearch(date) {
   target.innerHTML = h;
   target.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => askUsage(b.dataset.add, date)));
 }
-function viewDay(date) {
+function viewDay(date, inputOnly = false) {
   date = date || todayStr();
   setTop({ title: '날짜별 기록', seg: true });
   setNav('day');
@@ -1006,8 +1007,8 @@ function viewDay(date) {
       <button class="btn" id="next">›</button></div>
       <div class="muted" style="text-align:center;margin-top:6px">${weekday(date)}요일 ${label ? `· <b>${label}</b>` : ''}${date !== todayStr() ? ' · <a href="#/day">오늘로</a>' : ''}</div></div>
     `;
-  if (recs.length) h += `<section id="dayWear"><div class="section-t">${md(date)} 착용 의류</div>${wearListHtml(recs.map(({ u }) => u))}</section>`;
-  const showRecommendations = date >= todayStr() || !recs.length;
+  if (!inputOnly && recs.length) h += `<section id="dayWear"><div class="section-t">${md(date)} 착용 의류</div>${wearListHtml(recs.map(({ u }) => u))}</section>`;
+  const showRecommendations = inputOnly || date >= todayStr() || !recs.length;
   if (showRecommendations) {
     const recommendations = dayRecommendations(date);
     h += `<section id="dayRecommendations"><div class="recommend-header">
@@ -1023,7 +1024,7 @@ function viewDay(date) {
   if (daySearch.active) h += `<div class="card form"><label for="dayClothesSearch">의류 검색</label>
     <input id="dayClothesSearch" type="search" value="${esc(daySearch.query)}" placeholder="예: Barbour Navy" autocomplete="off" aria-controls="daySearchResults">
     <div class="row" style="margin-top:8px"><select id="daySearchScope" aria-label="검색 범위" style="flex:1"><option value="current" ${daySearch.scope === 'current' ? 'selected' : ''}>현재 ${db.viewType}</option><option value="all" ${daySearch.scope === 'all' ? 'selected' : ''}>FW·SS 전체</option></select><button class="btn sm" id="daySearchClear">검색 초기화</button></div></div><div id="daySearchResults"></div>`;
-  h += `<section id="dayGroupItems"><div class="section-t">그룹별 의류</div>`;
+  h += `<section id="dayGroupItems"><div class="section-t">${isFuture ? '계획 입력 · 그룹별 의류' : '그룹별 의류'}</div>`;
   h += `<div class="tabs">${groups.map((g) => `<button data-pg="${g.id}" class="${g.id === pickGroup ? 'on' : ''}">${esc(g.name)}</button>`).join('')}</div>`;
   const cands = pickGroup ? groupItems(pickGroup).filter((i) => i.active) : [];
   const nOn = (it) => recs.filter((r) => r.it.id === it.id).length;
@@ -1035,7 +1036,7 @@ function viewDay(date) {
   h += `</section>`;
   h += lastYearHtml(date, db.viewType, '작년 이날');
   $app.innerHTML = h;
-  const to = (d) => go('#/day/' + d);
+  const to = (d) => go('#/day/' + d + (inputOnly ? '/input' : ''));
   document.getElementById('prev').onclick = () => to(addDays(date, -1));
   document.getElementById('next').onclick = () => to(addDays(date, 1));
   document.getElementById('dt').onchange = (e) => e.target.value && to(e.target.value);
@@ -1067,7 +1068,26 @@ function viewDay(date) {
 }
 
 // ---------- 달력 ----------
-let calendarSelectedDate = '';
+function calendarDateRoute(date) {
+  const hasRecords = db.usage.some((u) => u.date === date && itemById(u.itemId));
+  return `#/${hasRecords ? 'wear' : 'day'}/${date}`;
+}
+// 달력에서 기록을 조회할 때는 등록된 옷만 보여 주고, 추가 입력은 날짜기록에서 한다.
+function viewWear(date = todayStr()) {
+  setTop({ title: '날짜별 기록', back: true });
+  setNav('cal');
+  const records = db.usage.filter((u) => u.date === date && itemById(u.itemId));
+  $app.innerHTML = `<div class="card"><div class="row" style="gap:6px">
+    <button class="btn" id="prev">‹</button><input type="date" id="dt" value="${date}" style="flex:1;text-align:center"><button class="btn" id="next">›</button>
+    </div><div class="muted" style="text-align:center;margin-top:6px">${weekday(date)}요일</div></div>
+    <section id="wearRecords"><div class="section-t">${md(date)} 착용 의류</div>${wearListHtml(records)}</section>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="wearSearch">검색</button><button class="btn" id="wearAdd">착용옷 입력</button></div>`;
+  document.getElementById('prev').onclick = () => go(calendarDateRoute(addDays(date, -1)));
+  document.getElementById('next').onclick = () => go(calendarDateRoute(addDays(date, 1)));
+  document.getElementById('dt').onchange = (e) => e.target.value && go(calendarDateRoute(e.target.value));
+  document.getElementById('wearSearch').onclick = () => { daySearch.active = true; daySearch.query = ''; go('#/day/' + date + '/input'); };
+  document.getElementById('wearAdd').onclick = () => { daySearch.active = false; go('#/day/' + date + '/input'); };
+}
 function viewCal(ym) {
   ym = ym || todayStr().slice(0, 7);
   setTop({ title: '달력', seg: true });
@@ -1084,37 +1104,25 @@ function viewCal(ym) {
   }
   const today = todayStr();
   const noWearDates = new Set(db.dailyChecks.none);
-  if (calendarSelectedDate.slice(0, 7) !== ym) calendarSelectedDate = today.slice(0, 7) === ym ? today : ym + '-01';
-  const selected = calendarSelectedDate;
-  const selectedRecords = (byDate[selected] || []).map(({ u }) => u).sort((a, b) => Number(a.planned) - Number(b.planned));
-  const showRecommendations = selected >= today || !selectedRecords.length;
   let monthCnt = 0;
-  let h = `<section id="calendarWear"><div class="row"><div class="section-t grow">${selected} (${weekday(selected)}) · 옷</div><a class="btn sm" href="#/day/${selected}">${selected > today ? '계획 입력' : '착용 입력'}</a></div>${wearListHtml(selectedRecords, noWearDates.has(selected) ? '착용 의류 없음으로 확인한 날짜입니다.' : '등록된 옷이 없습니다.')}</section>`;
-  if (showRecommendations) h += `<section id="calendarRecommendations"><div class="section-t">추천의류</div>${recommendationListHtml(selected, dayRecommendations(selected))}</section>`;
-  h += `<div class="row" style="margin-bottom:8px"><button class="btn" id="pm">‹</button><div class="grow title" style="text-align:center;font-size:17px">${y}년 ${m}월</div><button class="btn" id="nm">›</button></div>
+  let h = `<div class="row" style="margin-bottom:8px"><button class="btn" id="pm">‹</button><div class="grow title" style="text-align:center;font-size:17px">${y}년 ${m}월</div><button class="btn" id="nm">›</button></div>
     <div class="cal">${WEEK.map((w) => `<div class="h">${w}</div>`).join('')}`;
   for (let i = 0; i < 42; i++) {
     const d = addDays(start, i);
     const recs = byDate[d] || [];
     const inMonth = d.slice(0, 7) === ym;
     if (inMonth) monthCnt += recs.filter((r) => !r.u.planned).length;
-    h += `<button class="d ${inMonth ? '' : 'out'} ${d === today ? 'today' : ''} ${d === selected ? 'selected' : ''}" data-d="${d}" aria-pressed="${d === selected}">
+    h += `<button class="d ${inMonth ? '' : 'out'} ${d === today ? 'today' : ''}" data-d="${d}">
       <span>${Number(d.slice(8))}</span>
       ${noWearDates.has(d) ? '<span class="no-wear" aria-label="착용 의류 없음 확인" title="착용 의류 없음 확인">X</span>' : ''}
       <span class="dots">${recs.slice(0, 6).map(({ u, it }) => `<i class="${u.planned ? 'p' : ''}" style="${chipStyle(it)}"></i>`).join('')}</span></button>`;
     if (i === 34 && addDays(start, 35).slice(0, 7) !== ym) break;
   }
-  h += `</div><div class="muted" style="margin-top:8px">${m}월 착용 ${monthCnt}회 · 칸의 색 = 입은 옷 색상, 점선 = 착용예정, X = 착용 의류 없음 확인 · 날짜를 누르면 상단에 해당일의 옷 표시</div>`;
+  h += `</div><div class="muted" style="margin-top:8px">${m}월 착용 ${monthCnt}회 · 칸의 색 = 입은 옷 색상, 점선 = 착용예정, X = 착용 의류 없음 확인 · 날짜를 누르면 기록 화면</div>`;
   $app.innerHTML = h;
   document.getElementById('pm').onclick = () => go('#/cal/' + fmt(prevYm));
   document.getElementById('nm').onclick = () => go('#/cal/' + fmt(nextYm));
-  $app.querySelectorAll('#calendarRecommendations [data-add]').forEach((row) => (row.onclick = () => askUsage(row.dataset.add, selected)));
-  $app.querySelectorAll('.cal [data-d]').forEach((b) => (b.onclick = () => {
-    calendarSelectedDate = b.dataset.d;
-    if (calendarSelectedDate.slice(0, 7) !== ym) go('#/cal/' + calendarSelectedDate.slice(0, 7));
-    else render();
-    window.scrollTo(0, 0);
-  }));
+  $app.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => go(calendarDateRoute(b.dataset.d))));
 }
 
 // ---------- 설정 ----------
