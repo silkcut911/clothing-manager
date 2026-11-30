@@ -24,6 +24,8 @@ function missingWearDays(db, today = todayStr()) {
   const start = db.dailyChecks?.start || today;
   const cutoff = addDays(today, -365 * 5);
   const done = new Set([...(db.dailyChecks?.none || []), ...db.usage.filter((u) => !u.planned).map((u) => u.date)]);
+  // 오늘 계획은 입력된 정보이므로 미입력 대신 홈 목록에서 확정을 안내한다.
+  if (db.usage.some((u) => u.planned && u.date === today)) done.add(today);
   const missing = [];
   for (let date = start > cutoff ? start : cutoff; date <= today; date = addDays(date, 1)) if (!done.has(date)) missing.push(date);
   return missing;

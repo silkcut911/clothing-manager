@@ -625,6 +625,58 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   }));
   await page.evaluate(() => document.querySelector('.modal-bg')?.remove());
   await page.screenshot({ path: path.resolve(__dirname, '../dist/home-table-dates-384.png'), fullPage: true });
+  await page.evaluate(() => {
+    db.usage.push({ id: 'HOME-TODAY-REAL', itemId: 'A', date: todayStr(), planned: false },
+      { id: 'HOME-TODAY-PLAN', itemId: 'D', date: todayStr(), planned: true });
+    render();
+  });
+  check('홈 오늘 실제·계획과 미래 계획을 메시지 위 한 카드에 표시', await page.evaluate(() => {
+    const section = document.querySelector('#homeWear');
+    const rows = [...section.querySelectorAll('[data-wear]')];
+    return document.querySelector('#app').firstElementChild === section && section.querySelectorAll('.card').length === 1 &&
+      rows[0].dataset.wear === 'HOME-TODAY-REAL' && rows[0].textContent.includes('실제착용') &&
+      rows[1].dataset.wear === 'HOME-TODAY-PLAN' && rows[1].textContent.includes('계획') &&
+      rows.some((row) => row.dataset.wear === 'HOME-D') && !rows.some((row) => row.dataset.wear === 'HOME-A');
+  }));
+  check('홈 착용 목록 384px 가로 넘침 없음', await page.evaluate(() => document.querySelector('#homeWear').scrollWidth <= innerWidth));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/home-wear-384.png'), fullPage: true });
+  await page.evaluate(() => {
+    db.dailyChecks = { start: todayStr(), none: [] };
+    db.usage = db.usage.filter((u) => u.date !== todayStr() && !(u.planned && u.date < todayStr()));
+    db.usage.push({ id: 'HOME-CONFIRM', itemId: 'D', date: todayStr(), planned: true });
+    render();
+  });
+  check('오늘 계획은 미입력 경고 대신 목록 위 확정 안내 하나만 표시', await page.evaluate(() =>
+    !missingWearDays(db).includes(todayStr()) && !document.querySelector('#missingWear') &&
+    document.querySelectorAll('#todayPlanNotice').length === 1 &&
+    !document.querySelector('#homeWear .section-t .b-plan') &&
+    document.querySelectorAll('#homeWear [data-wear="HOME-CONFIRM"]').length === 1));
+  for (const width of [384, 360]) {
+    await page.setViewport({ width, height: 740, deviceScaleFactor: 2, isMobile: true });
+    check(width + 'px 오늘 계획 안내가 제목과 같은 한 줄에 표시', await page.evaluate(() => {
+      const title = document.querySelector('#homeWear .section-t');
+      const notice = document.querySelector('#todayPlanNotice');
+      return notice.parentElement === title && title.getBoundingClientRect().height < 24 && title.scrollWidth <= title.clientWidth;
+    }));
+  }
+  await page.setViewport({ width: 384, height: 740, deviceScaleFactor: 2, isMobile: true });
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/home-today-plan-384.png'), fullPage: true });
+  await click('#homeWear [data-wear="HOME-CONFIRM"]');
+  check('홈 오늘 계획 클릭 시 오늘 날짜 확정창 직접 열림', await page.evaluate(() =>
+    location.hash === '#/' && document.querySelector('#paReal')?.value === todayStr()));
+  await click('#paOk');
+  check('오늘 계획 확정 후 안내 제거·실제착용 표시', await page.evaluate(() =>
+    !db.usage.find((u) => u.id === 'HOME-CONFIRM').planned && !document.querySelector('#todayPlanNotice') &&
+    !document.querySelector('#missingWear') && document.querySelector('#homeWear [data-wear="HOME-CONFIRM"]').textContent.includes('실제착용')));
+  await page.evaluate(() => {
+    db.usage.find((u) => u.id === 'HOME-CONFIRM').planned = true;
+    db.dailyChecks.start = addDays(todayStr(), -1);
+    db.usage = db.usage.filter((u) => u.date !== db.dailyChecks.start);
+    render();
+  });
+  check('오늘 계획이 있어도 지난 미입력 날짜 경고 유지', await page.evaluate(() =>
+    missingWearDays(db).join() === addDays(todayStr(), -1) && !!document.querySelector('#missingWear') &&
+    !!document.querySelector('#todayPlanNotice') && !document.querySelector('#missingWearText').textContent.includes(md(todayStr()))));
   await page.evaluate((original) => { db = JSON.parse(original); save(); }, recommendationOriginal);
 
   // 달력: 사용자가 없음 확인한 날만 X, 빈 날짜·실제·예정은 기존 표시 유지.
@@ -657,7 +709,16 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   await page.evaluate(({ date, itemId }) => { addUsage(itemId, date, { silent: true }); render(); }, { date: calendarDates.none, itemId: calendarDates.itemId });
   check('달력: 실제 착용 추가 시 없음 확인 해제·X 제거', await page.evaluate((date) => !db.dailyChecks.none.includes(date) && !document.querySelector('.cal [data-d="' + date + '"] .no-wear'), calendarDates.none));
   await click('.cal [data-d="' + calendarDates.none + '"]'); await wait(100);
-  check('달력: X 날짜도 선택한 날짜 입력 화면으로 이동', await page.evaluate((date) => location.hash === '#/day/' + date, calendarDates.none));
+  check('달력: 날짜 선택 시 상단에 해당 날짜 실제 옷 표시', await page.evaluate((date) => location.hash.startsWith('#/cal/') &&
+    document.querySelector('#calendarWear').textContent.includes(date) && document.querySelector('#calendarWear [data-wear]')?.textContent.includes('실제착용') &&
+    document.querySelector('.cal [data-d="' + date + '"]').getAttribute('aria-pressed') === 'true', calendarDates.none));
+  await page.evaluate(({ itemId, planned }) => { db.viewType = itemById(itemId).type; render(); document.querySelector('.cal [data-d="' + planned + '"]').click(); }, calendarDates);
+  check('달력: 계획도 상단에 표시·의류 상세 링크 유지', await page.evaluate(({ itemId, planned }) =>
+    document.querySelector('#calendarWear').textContent.includes(planned) && document.querySelector('#calendarWear [data-wear]')?.textContent.includes('계획') &&
+    document.querySelector('#calendarWear [data-wear]').getAttribute('href') === '#/item/' + itemId, calendarDates));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/calendar-wear-384.png'), fullPage: true });
+  await click('.cal [data-d="' + calendarDates.blank + '"]');
+  check('달력: 빈 날짜 선택 시 이전 옷 제거', await page.evaluate(() => !document.querySelector('#calendarWear [data-wear]') && document.querySelector('#calendarWear').textContent.includes('등록된 옷이 없습니다.')));
   await page.evaluate((original) => { db = JSON.parse(original); save(); }, calendarOriginal);
 
   check('전체 과정 오류 없음', errors.length === 0, errors.join(' | '));
