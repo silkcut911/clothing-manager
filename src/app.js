@@ -445,7 +445,7 @@ function viewHome() {
   const missing = missingWearDays(db);
   if (missing.length) h += `<button class="missing-wear" id="missingWear" aria-label="착용정보 미입력 ${missing.length}일. 미확인 날짜 전체 보기"><span id="missingWearText"></span></button>`;
   h += `<button class="btn sm${homeRecommendationsOpen ? ' pri' : ''}" id="homeRecommendationsToggle" aria-expanded="${homeRecommendationsOpen}" aria-controls="homeRecommendations" style="margin-bottom:10px">추천의류 ${homeRecommendationsOpen ? '▴' : '▾'}</button>`;
-  if (homeRecommendationsOpen) h += `<section id="homeRecommendations"><div class="section-t">오늘 추천의류 · ${md(todayStr())}</div>${recommendationListHtml(todayStr(), dayRecommendations(todayStr()))}</section>`;
+  if (homeRecommendationsOpen) h += `<section id="homeRecommendations"><div class="recommend-header"><span class="section-t grow">오늘 추천의류 · ${md(todayStr())}</span><button class="btn sm" id="homeRecommendDirection" aria-label="추천 방향 전환">추천 방향 ${dayRecommendationOptions.direction === 'above' ? '↑ 이전' : '↓ 다음'}</button></div>${recommendationListHtml(todayStr(), dayRecommendations(todayStr()))}</section>`;
   let stats = '';
   if (!prog) {
     h += `<div class="card"><div class="title">${type} 진행중인 시즌이 없습니다</div><p class="muted">설정 → ${type} 시즌에서 새 시즌을 만들고 시작하세요. 지난 시즌은 [지난 시즌 보기]로 볼 수 있습니다.</p><a class="btn pri" href="#/settings">설정으로</a></div>`;
@@ -480,7 +480,7 @@ function viewHome() {
       const st = groupStats(db, items);
       h += `<div class="gcard" data-g="${g.id}">
         <div class="row"><span class="name grow">${esc(g.name)}</span><span class="muted">${tempLabel(g)} · ${st.n}벌 ›</span></div>
-        <div class="boxes">${items.map((it) => `<i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}" title="${esc(it.brand + ' ' + it.color)}"></i>`).join('')}</div>
+        <div class="boxes home-garments">${items.map((it) => `<span class="home-garment" title="${esc(it.brand + ' ' + it.color)}"><i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}" aria-hidden="true"></i><span class="home-garment-brand">${esc(Array.from(it.brand || '').slice(0, 5).join(''))}</span></span>`).join('')}</div>
         ${usageBar(st, prog?.ratio, groupDates(items))}
       </div>`;
     }
@@ -495,6 +495,11 @@ function viewHome() {
     const restore = keepScroll(); homeRecommendationsOpen = !homeRecommendationsOpen; restore();
   };
   $app.querySelectorAll('#homeRecommendations [data-add]').forEach((row) => (row.onclick = () => askUsage(row.dataset.add, todayStr())));
+  document.getElementById('homeRecommendDirection')?.addEventListener('click', () => {
+    const restore = keepScroll();
+    dayRecommendationOptions.direction = dayRecommendationOptions.direction === 'above' ? 'next' : 'above';
+    saveDayRecommendationOptions(); restore();
+  });
   fitMissingWearSummary();
   $app.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => go('#/group/' + b.dataset.g)));
   $app.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => {
@@ -905,26 +910,28 @@ const DAY_RECOMMENDATION_KEY = 'clothes-day-recommendations-v1';
 const dayRecommendationOptions = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(DAY_RECOMMENDATION_KEY)) || {};
-    return { includeAchieved: saved.includeAchieved !== false, direction: saved.direction === 'above' ? 'above' : 'next' };
-  } catch (e) { return { includeAchieved: true, direction: 'next' }; }
+    return { direction: saved.direction === 'above' ? 'above' : 'next' };
+  } catch (e) { return { direction: 'next' }; }
 })();
 function saveDayRecommendationOptions() {
   try { localStorage.setItem(DAY_RECOMMENDATION_KEY, JSON.stringify(dayRecommendationOptions)); }
   catch (e) { toast('추천 설정을 저장하지 못했습니다.'); }
 }
-// 전일 실제 / 익일 예정 → 선택한 방향으로 각 그룹을 번갈아 탐색한다.
+// 당일 착용을 우선 기준으로 삼고 등록·예정·목표 달성 의류를 제외한다.
 function dayRecommendations(date) {
   const anchors = (day, planned) => [...new Set(db.usage
     .filter((u) => u.date === day && !!u.planned === planned).map((u) => u.itemId))]
     .map(itemById).filter(Boolean);
   const previous = anchors(addDays(date, -1), false), next = anchors(addDays(date, 1), true);
+  const current = [...new Set(db.usage.filter((u) => u.date === date).map((u) => u.itemId))].map(itemById).filter(Boolean);
+  const excluded = new Set(db.usage.filter((u) => u.date === date || (u.planned && u.date >= date)).map((u) => u.itemId));
   const selected = [], seen = new Set();
   const add = (it, reason) => {
-    if (!it.active || seen.has(it.id) || windowYear(it.type, date) == null) return false;
-    if (!dayRecommendationOptions.includeAchieved && itemStats(db, it).achieved) return false;
+    if (!it.active || excluded.has(it.id) || seen.has(it.id) || windowYear(it.type, date) == null) return false;
+    if (itemStats(db, it).achieved) return false;
     seen.add(it.id); selected.push({ it, reason }); return true;
   };
-  for (const [items, reason] of [[previous, '전일 착용'], [next, '익일 예정']]) {
+  for (const [items, reason] of (current.length ? [] : [[previous, '전일 착용'], [next, '익일 예정']])) {
     for (const it of items) {
       add(it, reason);
       if (selected.length === 4) return selected;
@@ -944,12 +951,13 @@ function dayRecommendations(date) {
     }
     return queue;
   };
-  const queues = [following(previous), following(next)];
+  const sources = current.length ? [[current, '당일 착용']] : [[previous, '전일 착용'], [next, '익일 예정']];
+  const queues = sources.map(([items]) => following(items));
   while (selected.length < 4 && queues.some((queue) => queue.length)) {
     for (const [i, queue] of queues.entries()) {
       while (queue.length) {
-        const direction = dayRecommendationOptions.direction === 'above' ? '위 의류' : '다음 의류';
-        if (add(queue.shift(), `${i === 0 ? '전일 착용' : '익일 예정'} 그룹의 ${direction}`)) break;
+        const direction = dayRecommendationOptions.direction === 'above' ? '이전 의류' : '다음 의류';
+        if (add(queue.shift(), `${sources[i][1]} 그룹의 ${direction}`)) break;
       }
       if (selected.length === 4) break;
     }
@@ -967,7 +975,7 @@ function recommendationListHtml(date, recommendations) {
     rowClass: (it) => db.usage.some((u) => u.date === date && u.itemId === it.id) ? 'sel' : '',
     right: (it) => { const n = db.usage.filter((u) => u.date === date && u.itemId === it.id).length;
       return `<span class="wear ${n ? 'done' : ''}">${n ? '✓' + (n > 1 ? n : '') : '+'}</span>`; },
-  }) + `</div>` : '<div class="card muted">전일 착용·익일 예정 기록에서 추천할 의류가 없습니다.</div>';
+  }) + `</div>` : '<div class="card muted">착용 기록 기준으로 추천할 의류가 없습니다.</div>';
 }
 function updateDaySearch(date) {
   const target = document.getElementById('daySearchResults');
@@ -1013,8 +1021,7 @@ function viewDay(date, inputOnly = false) {
     const recommendations = dayRecommendations(date);
     h += `<section id="dayRecommendations"><div class="recommend-header">
       <span class="section-t grow">추천의류</span>
-      <button class="btn sm${dayRecommendationOptions.direction === 'above' ? ' pri' : ''}" id="recommendDirection" role="switch" aria-label="위 의류 추천" aria-checked="${dayRecommendationOptions.direction === 'above'}" title="${dayRecommendationOptions.direction === 'above' ? '그룹 위쪽 의류 추천' : '그룹 다음 의류 추천'}">추천 순서 ${dayRecommendationOptions.direction === 'above' ? '↑' : '↓'}</button>
-      <button class="btn sm${dayRecommendationOptions.includeAchieved ? ' pri' : ''}" id="recommendAchieved" role="switch" aria-checked="${dayRecommendationOptions.includeAchieved}" title="${dayRecommendationOptions.includeAchieved ? '목표 달성 의류 포함 중' : '목표 달성 의류 제외 중'}">완료 의류 포함</button>
+      <button class="btn sm${dayRecommendationOptions.direction === 'above' ? ' pri' : ''}" id="recommendDirection" role="switch" aria-label="이전 방향 추천" aria-checked="${dayRecommendationOptions.direction === 'above'}" title="${dayRecommendationOptions.direction === 'above' ? '당일 착용 의류 기준 이전 방향' : '당일 착용 의류 기준 다음 방향'}">추천 방향 ${dayRecommendationOptions.direction === 'above' ? '↑' : '↓'}</button>
       <button class="btn sm${daySearch.active ? ' pri' : ''}" id="daySearchToggle" aria-pressed="${daySearch.active}">검색</button></div>`;
     h += recommendationListHtml(date, recommendations);
     h += `</section>`;
@@ -1040,11 +1047,6 @@ function viewDay(date, inputOnly = false) {
   document.getElementById('prev').onclick = () => to(addDays(date, -1));
   document.getElementById('next').onclick = () => to(addDays(date, 1));
   document.getElementById('dt').onchange = (e) => e.target.value && to(e.target.value);
-  document.getElementById('recommendAchieved')?.addEventListener('click', () => {
-    const restore = keepScroll();
-    dayRecommendationOptions.includeAchieved = !dayRecommendationOptions.includeAchieved;
-    saveDayRecommendationOptions(); restore();
-  });
   document.getElementById('recommendDirection')?.addEventListener('click', () => {
     const restore = keepScroll();
     dayRecommendationOptions.direction = dayRecommendationOptions.direction === 'above' ? 'next' : 'above';
