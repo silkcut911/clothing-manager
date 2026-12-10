@@ -261,6 +261,12 @@ function syncTerms(db) {
     const list = (db.terms[f] ||= []);
     for (const it of db.items) if (it[f] && !list.includes(it[f])) list.push(it[f]);
   }
+  // 기존 의류 값은 유지하고 새 길이 선택지만 한 번 추가한다.
+  db.meta ||= {};
+  if (!db.meta.vestLength) {
+    if (!db.terms.length.includes('Vest')) db.terms.length.push('Vest');
+    db.meta.vestLength = true;
+  }
 }
 
 // 의류 속성, 속성 값 목록, 색상 마스터에 표기 정리 적용 (여러 번 적용해도 결과 같음)

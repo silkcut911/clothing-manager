@@ -250,16 +250,34 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   check('앱 이름 Silk Wardrobe(대문자 제목), 예전 엑셀의 색상 열도 읽음', brandTitle && oldColor, `${brandTitle} ${oldColor}`);
   check('모델명: 엑셀 왕복, 예전 엑셀도 옮겨짐', md.rt === 'Viewforth' && md.old === 'Viewforth', JSON.stringify([md.rt, md.old]));
 
-  // 11. 옷 그림 = 길이 4 × 목 3(후드·칼라·일반), 모든 그림 CSS 있음
+  // 11. 기존 12종과 Vest 3종의 목 모양·선택·저장 확인
   const shp = await page.evaluate(() => {
     const t = (o) => shapeOf({ length: '', kind: '', hood: '', ...o });
     const cases = [t({ hood: 'Hood', length: 'Short-Ln' }) === 'short-hood', t({ hood: 'Fur Hood', length: 'Long-Ln' }) === 'long-hood', t({ hood: 'Hdn Hood' }) === 'medium-plain',
-      t({ hood: 'China Cllr' }) === 'medium-plain', t({ hood: 'Shirt Cllr', length: 'Rbd Waist' }) === 'waist-collar', t({ kind: 'Coat' }) === 'long-collar', t({ kind: 'Jacket' }) === 'medium-plain', t({ hood: 'Hood', kind: 'Coat' }) === 'long-hood'];
+      t({ hood: 'China Cllr' }) === 'medium-plain', t({ hood: 'Shirt Cllr', length: 'Rbd Waist' }) === 'waist-collar', t({ kind: 'Coat' }) === 'long-collar', t({ kind: 'Jacket' }) === 'medium-plain', t({ hood: 'Hood', kind: 'Coat' }) === 'long-hood',
+      t({ length: 'Vest', hood: 'Hood' }) === 'vest-hood', t({ length: 'Vest', hood: 'Shirt Cllr' }) === 'vest-collar', t({ length: 'Vest', kind: 'Jacket' }) === 'vest-plain'];
     const css = [...document.styleSheets].flatMap((s) => [...s.cssRules].map((r) => r.selectorText || ''));
-    const all = db.items.every((i) => css.includes('.shp-' + shapeOf(i)));
+    const all = db.items.every((i) => css.includes('.shp-' + shapeOf(i))) && ['hood', 'collar', 'plain'].every((neck) => css.includes('.shp-vest-' + neck));
     return { cases, all };
   });
   const db0id = await page.evaluate(() => db.items.find((i) => i.hood === 'Hood').id);
+  const vestOriginal = await page.evaluate(id => JSON.stringify(itemById(id)), db0id);
+  await page.evaluate(id => editItem(id), db0id);
+  await page.select('#f select[name="length"]', 'Vest');
+  await page.evaluate(() => document.querySelector('#f').requestSubmit());
+  await page.goto(URL + '#/item/' + db0id); await wait(100);
+  check('Length에서 Vest 선택 → 후드 조끼 아이콘', await page.evaluate(id => itemById(id).length === 'Vest' && !!document.querySelector('.shp-vest-hood'), db0id));
+  await page.reload(); await wait(100);
+  check('Vest 저장·새로고침·엑셀 왕복 유지·기존 목 설정 공유', await page.evaluate(id => {
+    const it = itemById(id), copy = workbookToDb(XLSX, dbToWorkbook(XLSX, db)).items.find(it => it.id === id);
+    const before = db.neck.hood;
+    db.neck.hood = 'collar'; const collar = shapeOf(it) === 'vest-collar';
+    db.neck.hood = 'plain'; const plain = shapeOf(it) === 'vest-plain';
+    if (before == null) delete db.neck.hood; else db.neck.hood = before;
+    return it.length === 'Vest' && copy.length === 'Vest' && collar && plain && shapeOf(it) === 'vest-hood';
+  }, db0id));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/vest-item-384.png') });
+  await page.evaluate(({ id, original }) => { Object.assign(itemById(id), JSON.parse(original)); save(); render(); }, { id: db0id, original: vestOriginal });
   // Hood 값의 목 모양은 설정에서 고름: China Cllr → 칼라로 바꾸면 그 옷 그림이 바뀌고, 엑셀 왕복해도 유지, 새 값은 일반
   const nk = await page.evaluate(() => {
     const it = db.items.find((i) => i.hood === 'China Cllr'), before = shapeOf(it);
@@ -790,6 +808,56 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     document.querySelector('#dayRecommendations').textContent.includes('추천할 의류가 없습니다.') &&
     !!document.querySelector('#dayGroupItems [data-add]')));
   await page.evaluate((original) => { db = JSON.parse(original); save(); }, calendarOriginal);
+
+  // 홈과 그룹 상세 상단: 실제·계획·지난 시즌·목표 0회 및 7개 배열 확인
+  const stripFixture = await page.evaluate(() => {
+    const original = JSON.stringify(db), group = typeGroups('FW')[1];
+    db.items = db.items.filter(it => it.type === 'FW').slice(0, 8).map((it, n) => ({
+      ...it, id: 'DISPLAY' + n, groupId: group.id, order: n, stateHistory: [], tg: n === 4 || n === 5 ? 0 : 3
+    }));
+    db.viewType = 'FW'; db.homeMode = 'group'; homeSearch.active = false; groupFilter.showOff = false;
+    db.usage = [];
+    [0, 1, 3, 0, 1, 0, 3, 1].forEach((count, n) => {
+      for (let i = 0; i < count; i++) db.usage.push({ id: 'DISPLAY-USE-' + n + '-' + i, itemId: 'DISPLAY' + n,
+        date: addDays(todayStr(), -i - 1), seasonId: db.currentSeason.FW, planned: false });
+    });
+    db.usage.push({ id: 'DISPLAY-PLAN', itemId: 'DISPLAY0', date: addDays(todayStr(), 1), planned: true, seasonId: db.currentSeason.FW },
+      { id: 'DISPLAY-PAST', itemId: 'DISPLAY3', date: addDays(todayStr(), -365), planned: false, seasonId: 'PAST-DISPLAY' });
+    return { original, group: group.id };
+  });
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+  await page.goto(URL + '#/'); await wait(100);
+  check('홈 브랜드: 0회/미달/달성, 계획·과거 제외, 목표 0회는 미달', await page.evaluate(gid => {
+    const brands = [...document.querySelector('[data-g="' + gid + '"] .home-garments').querySelectorAll('.home-garment-brand')];
+    const expected = ['unworn', 'partial', 'achieved', 'unworn', 'partial', 'unworn', 'achieved', 'partial'];
+    return brands.length === 8 && brands.every((el, n) => el.classList.contains('is-' + expected[n])) &&
+      getComputedStyle(brands[0]).fontWeight === '700' && getComputedStyle(brands[1]).fontWeight === '400' &&
+      getComputedStyle(brands[2]).backgroundColor === 'rgb(29, 78, 216)' && getComputedStyle(brands[2]).color === 'rgb(255, 255, 255)';
+  }, stripFixture.group));
+  await (await page.$('[data-g="' + stripFixture.group + '"]')).screenshot({ path: path.resolve(__dirname, '../dist/home-brand-status-384.png') });
+  const homeStrip = await page.$eval('[data-g="' + stripFixture.group + '"] .home-garments', el => el.innerHTML);
+  await page.goto(URL + '#/group/' + stripFixture.group); await wait(100);
+  check('그룹 상세 상단도 홈과 같은 아이콘+브랜드·상태 표시', await page.$eval('#groupSummary .home-garments', (el, html) => el.innerHTML === html, homeStrip));
+  check('그룹 달성 횟수와 브랜드 배경은 같은 파랑·분모도 흰색', await page.evaluate(() => {
+    const count = document.querySelector('.ctbl .cnt.ach'), brand = document.querySelector('#groupSummary .is-achieved');
+    return getComputedStyle(count).backgroundColor === getComputedStyle(brand).backgroundColor &&
+      getComputedStyle(count.querySelector('.muted')).color === 'rgb(255, 255, 255)';
+  }));
+  for (const width of [384, 360]) {
+    await page.setViewport({ width, height: 740, deviceScaleFactor: 2, isMobile: true });
+    check(width + 'px 그룹 상단 한 줄 7개·브랜드 5자·가로 넘침 없음', await page.evaluate(() => {
+      const strip = document.querySelector('#groupSummary .home-garments'), rows = [...strip.children];
+      return rows.slice(0, 7).every(el => el.offsetTop === rows[0].offsetTop) && rows[7].offsetTop > rows[0].offsetTop &&
+        rows.every(el => Array.from(el.querySelector('.home-garment-brand').textContent).length <= 5) &&
+        strip.scrollWidth <= strip.clientWidth && document.documentElement.scrollWidth <= innerWidth;
+    }));
+    await page.screenshot({ path: path.resolve(__dirname, '../dist/group-brand-status-' + width + '.png') });
+  }
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+  check('어두운 테마의 미달 글자는 기본 밝은 색·달성 파란 배경 유지', await page.evaluate(() =>
+    getComputedStyle(document.querySelector('#groupSummary .is-partial')).color === getComputedStyle(document.body).color &&
+    getComputedStyle(document.querySelector('#groupSummary .is-achieved')).backgroundColor === 'rgb(29, 78, 216)'));
+  await page.evaluate(original => { db = JSON.parse(original); save(); render(); }, stripFixture.original);
 
   check('전체 과정 오류 없음', errors.length === 0, errors.join(' | '));
   await browser.close();

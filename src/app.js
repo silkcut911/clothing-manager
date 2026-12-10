@@ -76,7 +76,7 @@ function chipStyle(item) {
 function shapeOf(it) {
   const ln = it.length || '', k = it.kind || '', hd = String(it.hood || '').trim().toLowerCase();
   // 길이: Length로, 빈칸이면 종류로 짐작. 허리줄은 웨이스트밴드만
-  const len = /long/i.test(ln) ? 'long' : /rbd|waist/i.test(ln) ? 'waist' : /short/i.test(ln) ? 'short' : /med/i.test(ln) ? 'medium'
+  const len = /^vest$/i.test(ln.trim()) ? 'vest' : /long/i.test(ln) ? 'long' : /rbd|waist/i.test(ln) ? 'waist' : /short/i.test(ln) ? 'short' : /med/i.test(ln) ? 'medium'
     : /coat|trench/i.test(k) ? 'long' : /blouson/i.test(k) ? 'short' : 'medium';
   // 목 모양: Hood 값마다 설정에서 고른 것(db.neck, 없으면 일반). Hood 칸이 비었으면 종류가 Coat·Trench·Suit면 칼라, 아니면 일반
   const neck = hd ? (db.neck?.[hd] || 'plain') : /coat|trench|suit/i.test(k) ? 'collar' : 'plain';
@@ -116,6 +116,15 @@ const cellHtml = (it, k) => (k === 'dates' ? itemDates(it) : esc(it[k] || ''));
 const NOWRAP = new Set(['fit', 'hood', 'length', 'kind', 'pocket', 'model']);
 // 색 상자 안 표시: N(New), Ex(처분예정), Off(비활성)
 const chipLabel = (it) => (!it.active ? 'Off' : it.nx === 'Ex' ? 'Ex' : it.nx === 'New' ? 'N' : '');
+// 홈과 그룹 상세 상단에서 같은 크기·브랜드 상태 표시를 사용한다.
+function garmentStrip(items) {
+  return `<div class="boxes home-garments">${items.map((it) => {
+    const stats = itemStats(db, it);
+    const state = stats.cur === 0 ? 'unworn' : stats.achieved ? 'achieved' : 'partial';
+    const label = { unworn: '미착용', achieved: '목표 달성', partial: '목표 미달' }[state];
+    return `<span class="home-garment" data-garment="${esc(it.id)}" title="${esc(it.brand + ' ' + it.color)} · ${stats.cur}/${it.tg}회 · ${label}"><i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}" aria-hidden="true"></i><span class="home-garment-brand is-${state}">${esc(Array.from(it.brand || '').slice(0, 5).join(''))}</span></span>`;
+  }).join('')}</div>`;
+}
 // opts: rowAttr(it, x) → 행 속성, sub(it, x) → 아래 작은 줄(없으면 생략), right(it, x) → 오른쪽 칸, rowClass(it, x), headRight
 function itemTable(list, { rowAttr = () => '', sub = () => '', right = () => '', rowClass = () => '', headRight = '' } = {}) {
   let t = `<table class="ctbl"><thead><tr><th></th>${COLS.map((pair) => `<th>${pair.map(([, l]) => l).join('<br>')}</th>`).join('')}<th class="rt">${headRight}</th></tr></thead><tbody>`;
@@ -485,7 +494,7 @@ function viewHome() {
       const st = groupStats(db, items);
       h += `<div class="gcard" data-g="${g.id}">
         <div class="row"><span class="name grow">${esc(g.name)}</span><span class="muted">${tempLabel(g)} · ${st.n}벌 ›</span></div>
-        <div class="boxes home-garments">${items.map((it) => `<span class="home-garment" title="${esc(it.brand + ' ' + it.color)}"><i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}" aria-hidden="true"></i><span class="home-garment-brand">${esc(Array.from(it.brand || '').slice(0, 5).join(''))}</span></span>`).join('')}</div>
+        ${garmentStrip(items)}
         ${usageBar(st, prog?.ratio, groupDates(items))}
       </div>`;
     }
@@ -599,8 +608,8 @@ function viewGroup(gid) {
   }
   const today = todayStr();
 
-  let h = `<div class="card">
-      <div class="boxes">${all.filter((it) => groupFilter.showOff || itemStateInfo(db, it).visible).map((it) => `<i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}"></i>`).join('')}</div>
+  let h = `<div class="card" id="groupSummary">
+      ${garmentStrip(all.filter((it) => groupFilter.showOff || itemStateInfo(db, it).visible))}
       ${usageBar(st, prog?.ratio, groupDates(all))}
     </div>
     <div class="tabs group-tabs">` + (editing
