@@ -831,7 +831,8 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     const brands = [...document.querySelector('[data-g="' + gid + '"] .home-garments').querySelectorAll('.home-garment-brand')];
     const expected = ['unworn', 'partial', 'achieved', 'unworn', 'partial', 'unworn', 'achieved', 'partial'];
     return brands.length === 8 && brands.every((el, n) => el.classList.contains('is-' + expected[n])) &&
-      getComputedStyle(brands[0]).fontWeight === '700' && getComputedStyle(brands[1]).fontWeight === '400' &&
+      getComputedStyle(brands[0]).fontWeight === '700' && getComputedStyle(brands[1]).fontWeight === '700' &&
+      getComputedStyle(brands[1]).color === 'rgb(0, 0, 0)' && getComputedStyle(brands[1]).backgroundColor === 'rgb(199, 211, 245)' &&
       getComputedStyle(brands[2]).backgroundColor === 'rgb(29, 78, 216)' && getComputedStyle(brands[2]).color === 'rgb(255, 255, 255)';
   }, stripFixture.group));
   await (await page.$('[data-g="' + stripFixture.group + '"]')).screenshot({ path: path.resolve(__dirname, '../dist/home-brand-status-384.png') });
@@ -854,8 +855,9 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     await page.screenshot({ path: path.resolve(__dirname, '../dist/group-brand-status-' + width + '.png') });
   }
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
-  check('어두운 테마의 미달 글자는 기본 밝은 색·달성 파란 배경 유지', await page.evaluate(() =>
-    getComputedStyle(document.querySelector('#groupSummary .is-partial')).color === getComputedStyle(document.body).color &&
+  check('어두운 테마도 미달 연한 파랑·검정 글자와 달성 진한 파랑 유지', await page.evaluate(() =>
+    getComputedStyle(document.querySelector('#groupSummary .is-partial')).color === 'rgb(0, 0, 0)' &&
+    getComputedStyle(document.querySelector('#groupSummary .is-partial')).backgroundColor === 'rgb(199, 211, 245)' &&
     getComputedStyle(document.querySelector('#groupSummary .is-achieved')).backgroundColor === 'rgb(29, 78, 216)'));
   await page.evaluate(original => { db = JSON.parse(original); save(); render(); }, stripFixture.original);
 

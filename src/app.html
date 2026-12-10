@@ -11,6 +11,7 @@
   --accent: #1c2a4a; --accent-text: #ffffff; --good: #15803d; --bad: #b91c1c; --warn: #b45309;
   --plan: #dc2626; --chip-off: #3a3a3a; --soft: #eef1f6;
   --achieved-bg: #1d4ed8;
+  --partial-bg: #c7d3f5; /* 달성 파랑 25% + 흰색 75% */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -154,7 +155,7 @@ nav.bottom a.on { color: var(--accent); font-weight: 700; }
 .boxes .home-garment i { display: block; flex: none; width: 16.2px; height: 27px; filter: drop-shadow(0 0 .6px rgba(128,128,128,.9)); }
 .home-garment-brand { min-width: 0; overflow: hidden; white-space: nowrap; font-size: 9px; line-height: 1.2; letter-spacing: -.2px; }
 .home-garment-brand.is-unworn { color: #000; font-weight: 700; }
-.home-garment-brand.is-partial { color: var(--text); font-weight: 400; }
+.home-garment-brand.is-partial { color: #000; background: var(--partial-bg); border-radius: 3px; padding: 1px 2px; font-weight: 700; }
 .home-garment-brand.is-achieved { color: #fff; background: var(--achieved-bg); border-radius: 3px; padding: 1px 2px; font-weight: 400; }
 @media (prefers-color-scheme: dark) {
   .home-garment-brand.is-unworn { color: #a9b0bd; }
