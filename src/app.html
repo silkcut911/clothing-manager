@@ -98,6 +98,7 @@ nav.bottom a.on { color: var(--accent); font-weight: 700; }
 .plan1 .pc { flex-shrink: 0; font-size: 12px; color: var(--sub); }
 .plan1 .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan1 .badge { flex-shrink: 0; white-space: nowrap; margin-left: 0; padding: 1px 4px; }
+#homeWear .plan1 .badge { font-size: 10px; padding: 1px 2px; }
 .banner { border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; background: #fef3c7; color: #78350f; }
 .banner.red { background: #fee2e2; color: #7f1d1d; }
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 6px; }
@@ -188,6 +189,33 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 11.5px; line-hei
 .seg2 button.on { background: var(--accent); color: var(--accent-text); }
 .seg2.sm button { padding: 5px 12px; font-size: 13px; }
 .tblwrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.target-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.target-note { font-size: 12px; line-height: 1.5; margin: 8px 0; }
+.state-note { font-size: 12px; line-height: 1.5; margin: 8px 0; }
+.target-tools .btn { white-space: normal; text-align: left; }
+.target-total { padding: 10px; border-radius: 10px; background: var(--soft); font-size: 13px; font-weight: 700; }
+.target-item { display: flex; align-items: center; gap: 4px; padding: 4px; margin-bottom: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+.target-item.is-editing { background: var(--soft); border-color: var(--accent); }
+.target-item > .chipw { width: 18px; }
+.target-item .chip.sm { width: 18px; height: 30px; font-size: 8px; }
+.target-body { flex: 1; min-width: 0; font-size: 10.5px; line-height: 1.2; }
+.target-spec { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 13px; }
+.target-spec-main { font-weight: 700; }
+.target-values { display: flex; align-items: center; gap: 3px; min-height: 24px; white-space: nowrap; font-size: 10.5px; }
+.target-values > .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: inherit; }
+.target-count-edit { flex: none; }
+.target-edit { background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 4px; font-size: 11px; min-height: 24px; padding: 1px 5px; }
+.target-adjust { display: inline-flex; align-items: center; gap: 2px; }
+.target-adjust[hidden], .target-edit[hidden] { display: none; }
+.target-adjust button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; color: var(--accent-text); background: var(--accent); font-size: 16px; }
+.target-adjust input { width: 28px; min-width: 0; height: 24px; padding: 1px; border-radius: 3px; text-align: center; font-size: 11px; appearance: textfield; -moz-appearance: textfield; }
+.target-adjust input::-webkit-inner-spin-button, .target-adjust input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.target-count-edit.is-changed .target-edit, .target-count-edit.is-changed .target-adjust > span, .target-count-edit.is-changed input { color: var(--warn); font-weight: 700; }
+.target-action { width: 47px; flex: none; padding: 2px 0; border-radius: 4px; font-size: 10.5px; height: 24px; }
+.target-inactive { margin: 16px 0; }
+.target-inactive summary { cursor: pointer; padding: 8px 0; }
+.target-footer { display: flex; justify-content: flex-end; gap: 8px; position: sticky; bottom: 76px; padding: 10px 0; background: var(--bg); }
+.target-start { max-height: 55vh; overflow-y: auto; }
 table.sheet { border-collapse: collapse; font-size: 12px; white-space: nowrap; }
 table.sheet th { position: sticky; top: 0; background: var(--soft); color: var(--sub); font-weight: 600; padding: 5px 6px; text-align: left; border-bottom: 1px solid var(--line); }
 table.sheet td { padding: 4px 6px; border-bottom: 1px solid rgba(128,128,128,.25); }

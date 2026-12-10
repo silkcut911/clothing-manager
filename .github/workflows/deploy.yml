@@ -31,7 +31,10 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
           npm i --no-save puppeteer-core
       - name: 테스트
-        run: node tools/smoke-test.js
+        run: |
+          node tools/smoke-test.js
+          node tools/target-test.js
+          node tools/state-test.js
         env:
           CHROME_PATH: /usr/bin/google-chrome
       - uses: actions/configure-pages@v5

@@ -4,11 +4,22 @@
 // ---------- 시즌 최종본 (브라우저에 따로 보관) ----------
 const SNAP_KEY = 'clothes-snaps-v1';
 function loadSnaps() {
-  try { return JSON.parse(localStorage.getItem(SNAP_KEY) || '[]'); } catch (e) { return []; }
+  try { return JSON.parse(localStorage.getItem(SNAP_KEY) || '[]').map((f) => { normalizeItemStates(snapDb(f)); return f; }); } catch (e) { return []; }
 }
 function saveSnaps(list) {
+  list.forEach((f) => normalizeItemStates(snapDb(f)));
   try { localStorage.setItem(SNAP_KEY, JSON.stringify(list)); return true; }
   catch (e) { alert('저장 공간이 부족해 시즌 최종본을 저장하지 못했습니다. 엑셀로 저장해 두세요.'); return false; }
+}
+function migrateStateSnapshots() {
+  try {
+    const raw = localStorage.getItem(SNAP_KEY);
+    if (!raw) return;
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return;
+    list.forEach((f) => normalizeItemStates(snapDb(f)));
+    if (JSON.stringify(list) !== raw) saveSnaps(list);
+  } catch (e) { /* 읽을 수 없는 기존 백업은 덮어쓰지 않는다. */ }
 }
 const seasonById = (id) => db.seasons.find((s) => s.id === id);
 // 종료된 시즌의 실제 기록 (잠그지 않음: 고치면 그 시즌 최종본에도 반영 — syncFinal)
@@ -18,6 +29,7 @@ const finalsOf = (type) => loadSnaps().filter((x) => x.type === type && x.kind =
 
 // 한 구분(FW/SS)의 데이터만 떼어 냄. cut 이면 실제 기록은 기준일까지, 예정일은 날짜와 상관없이 예정 그대로
 function typeData(type, { baseDate = todayStr(), cut = false } = {}) {
+  normalizeItemStates(db);
   const items = db.items.filter((i) => i.type === type);
   const ids = new Set(items.map((i) => i.id));
   return {
@@ -63,6 +75,73 @@ function syncFinal(u, removed = false) {
   if (hit) saveSnaps(list);
 }
 
+// ---------- 의류 상태: 적용 시즌과 상태의 이력 ----------
+function stateSeasonCaption(type, year) {
+  if (year == null) return '시즌 미지정';
+  return db.seasons.find((s) => s.type === type && seasonYear(s) === year)?.name ||
+    (type === 'FW' ? `FW ${year}-${String(year + 1).slice(-2)}` : `SS ${year}`);
+}
+function itemStateSection(it) {
+  return `<section class="card" id="itemStates"><div class="row"><b class="grow">시즌별 상태</b><button class="btn sm" id="stateAdd">상태 변경</button></div>
+    <p class="muted state-note">비활성 처리한 시즌까지 표시하고 다음 시즌부터 숨깁니다. 지난 시즌도 수정할 수 있습니다.</p>
+    ${it.stateHistory.length ? it.stateHistory.map((e, n) => `<div class="list-date"><span class="grow">${esc(stateSeasonCaption(it.type, e.season))}</span><span>${e.status === 'active' ? '활성' : '비활성'}</span><button class="btn sm" data-state-edit="${n}">수정</button></div>`).join('') : '<div class="muted">활성 · 상태 변경 이력 없음</div>'}</section>`;
+}
+function bindItemStateSection(it) {
+  document.getElementById('stateAdd').onclick = () => editItemState(it.id);
+  $app.querySelectorAll('[data-state-edit]').forEach((button) => {
+    button.onclick = () => editItemState(it.id, Number(button.dataset.stateEdit));
+  });
+}
+// 바뀐 시즌 이후 최종본의 상태만 갱신한다. 목표와 착용 기록은 건드리지 않는다.
+function saveItemStateHistory(it, history, affectedYear) {
+  const finals = loadSnaps();
+  for (const f of finals.filter((f) => f.type === it.type)) {
+    const s = f.data.seasons.find((s) => s.id === f.seasonId);
+    const year = s ? seasonYear(s) : Number((f.seasonStart || '').slice(0, 4));
+    const old = f.data.items.find((x) => x.id === it.id);
+    if (old && (affectedYear == null || year >= affectedYear)) old.stateHistory = history.map((e) => ({ ...e }));
+  }
+  if (!saveSnaps(finals)) return false;
+  it.stateHistory = history.map((e) => ({ ...e }));
+  save(); return true;
+}
+function editItemState(id, index = null) {
+  const it = itemById(id), old = index == null ? null : it.stateHistory[index];
+  const years = [...new Set([...db.seasons.filter((s) => s.type === it.type).map(seasonYear),
+    ...it.stateHistory.filter((e) => e.season != null).map((e) => e.season)])].sort((a, b) => b - a);
+  const initialYear = old ? old.season : years.includes(itemStateYear(db, it)) ? itemStateYear(db, it) : years[0] ?? null;
+  const initialStatus = old?.status || (it.active ? 'inactive' : 'active');
+  modal(`<h2>${old ? '시즌별 상태 수정' : '시즌별 상태 변경'}</h2><form class="form" id="stateForm">
+    <p>${itemTitle(it)}</p><label for="stateSeason">적용 시즌</label><select id="stateSeason" name="season">${years.map((year) => `<option value="${year}" ${initialYear === year ? 'selected' : ''}>${esc(stateSeasonCaption(it.type, year))}</option>`).join('')}<option value="" ${initialYear == null ? 'selected' : ''}>시즌 미지정</option></select>
+    <label for="stateStatus">상태</label><select id="stateStatus" name="status"><option value="active" ${initialStatus === 'active' ? 'selected' : ''}>활성</option><option value="inactive" ${initialStatus === 'inactive' ? 'selected' : ''}>비활성</option></select>
+    <p class="muted state-note" id="stateEffect"></p><div class="row" style="margin-top:12px">${old ? '<button type="button" class="btn danger" id="stateRemove">이력 삭제</button>' : ''}<span class="grow"></span><button type="button" class="btn" id="stateCancel">취소</button><button class="btn pri" type="submit">저장</button></div></form>`, (m, close) => {
+    const form = m.querySelector('#stateForm');
+    const effect = () => {
+      const season = form.elements.season.value === '' ? null : Number(form.elements.season.value);
+      const caption = stateSeasonCaption(it.type, season);
+      m.querySelector('#stateEffect').textContent = season == null ? '적용 시즌을 모르는 기존 상태로 보관합니다.' :
+        form.elements.status.value === 'active' ? `${caption}부터 다시 표시하고 추천·목표 설정에 포함합니다.` :
+          `${caption}에는 회색으로 표시하고 목표·실적을 유지합니다. 다음 ${it.type} 시즌부터 기본 목록과 추천·목표 대상에서 제외합니다.`;
+    };
+    form.onchange = effect; effect();
+    m.querySelector('#stateCancel').onclick = close;
+    m.querySelector('#stateRemove')?.addEventListener('click', () => {
+      const history = it.stateHistory.filter((e, n) => n !== index);
+      if (saveItemStateHistory(it, history, old.season)) { close(); render(); }
+    });
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const season = form.elements.season.value === '' ? null : Number(form.elements.season.value);
+      const history = it.stateHistory.filter((e, n) => n !== index);
+      if (index != null && history.some((e) => e.season === season)) return alert('이 시즌의 이력이 이미 있습니다. 해당 이력에서 수정하세요.');
+      const next = { stateHistory: history };
+      setItemState(db, next, form.elements.status.value === 'active', season);
+      const affectedYear = old && (old.season == null || season == null) ? null : old ? Math.min(old.season, season) : season;
+      if (saveItemStateHistory(it, next.stateHistory, affectedYear)) { close(); render(); toast('시즌별 상태를 저장했습니다'); }
+    };
+  });
+}
+
 // 5년 보관: 5년이 지난 사용일, 종료된 시즌과 그 최종본은 정리 (시작할 때)
 function pruneOld() {
   const cutoff = addDays(todayStr(), -365 * 5);
@@ -83,12 +162,12 @@ function seasonSectionHtml(type) {
   const row = (s) => {
     const fin = finals.find((f) => f.seasonId === s.id);
     const btns = s.status === 'active'
-      ? `<button class="btn sm" data-se="${s.id}">기간 수정</button><button class="btn sm danger" data-send="${s.id}">이번 시즌 종료</button>`
+      ? `<button class="btn sm" data-se="${s.id}">기간 수정</button><button class="btn sm" data-targets="${s.id}">목표 횟수 전체 설정</button><button class="btn sm danger" data-send="${s.id}">이번 시즌 종료</button>`
       : s.status === 'ready'
         ? `<button class="btn sm" data-se="${s.id}">기간 수정</button><button class="btn sm pri" data-sstart="${s.id}">시즌 시작</button><button class="btn sm danger" data-sdel="${s.id}">삭제</button>`
         : fin ? `<button class="btn sm" onclick="go('#/past/${fin.id}')">보기</button>` : '<span class="muted">최종본 없음</span>';
     return `<div class="list-date" style="flex-wrap:wrap"><span style="flex:1 1 100%"><span class="badge ${s.status === 'active' ? 'b-new' : s.status === 'ready' ? 'b-plan' : 'b-off'}" style="margin:0 6px 0 0">${SEASON_STATUS[s.status]}</span><b>${esc(s.name)}</b>
-      <div class="muted">${s.start} ~ ${s.end} · 사용일 집계 ${countWindow(type, seasonYear(s)).join(' ~ ')}</div></span><span class="row" style="gap:4px;margin-left:auto">${btns}</span></div>`;
+      <div class="muted">${s.start} ~ ${s.end} · 사용일 집계 ${countWindow(type, seasonYear(s)).join(' ~ ')}</div></span><span class="row" style="gap:4px;margin-left:auto;flex-wrap:wrap">${btns}</span></div>`;
   };
   const ids = new Set(db.items.filter((i) => i.type === type).map((i) => i.id));
   const orphan = db.usage.filter((u) => ids.has(u.itemId) && !u.seasonId).sort((a, b) => a.date.localeCompare(b.date));
@@ -104,6 +183,7 @@ function bindSeasonSection(type) {
   $app.querySelectorAll('[data-se]').forEach((b) => (b.onclick = () => editSeason(b.dataset.se, type)));
   $app.querySelectorAll('[data-send]').forEach((b) => (b.onclick = () => go('#/end/' + b.dataset.send)));
   $app.querySelectorAll('[data-sstart]').forEach((b) => (b.onclick = () => startSeason(b.dataset.sstart)));
+  $app.querySelectorAll('[data-targets]').forEach((b) => (b.onclick = () => go('#/targets/' + b.dataset.targets)));
   $app.querySelectorAll('[data-sdel]').forEach((b) => (b.onclick = () => {
     const s = seasonById(b.dataset.sdel);
     if (!confirm(`준비중인 ${s.name}을(를) 삭제할까요?`)) return;
@@ -160,7 +240,7 @@ function viewEnd(sid) {
         <div><b>${tot.ach}<span class="muted">/${tot.n}</span></b><span class="muted">목표달성</span></div>
         <div><b>${planned.length}</b><span class="muted">예정</span></div>
       </div>
-      <p class="muted" style="margin-top:10px">종료하면 지금 내용이 <b>${esc(s.name)} 최종본</b>으로 저장되고, 이 시즌의 사용기록은 잠겨서 고칠 수 없습니다. 종료 전에 아래 내용을 확인하고 필요하면 고치세요.</p></div>`;
+      <p class="muted" style="margin-top:10px">종료하면 <b>${esc(s.name)} 최종본</b>이 저장됩니다. 지난 착용 기록과 시즌별 상태는 의류 상세에서 나중에도 수정할 수 있습니다.</p></div>`;
   if (due.length) {
     h += `<div class="section-t">⚠ 확인 필요한 예정일 ${due.length}건 (누르면 확정·변경·삭제)</div><div class="card">` +
       due.map((u) => { const it = itemById(u.itemId); return `<div class="list-date" data-pu="${u.id}" style="cursor:pointer">${chip(it, 'sm')}<span class="grow">${itemTitle(it)}</span><span class="badge b-plan">${md(u.date)} 지남</span></div>`; }).join('') +
@@ -195,6 +275,133 @@ function viewEnd(sid) {
   };
 }
 
+// ---------- 목표 횟수 전체 설정 (입력 중에는 저장하지 않음) ----------
+function targetContext(s) {
+  const isActive = (it) => itemStateInfo(db, it, seasonYear(s)).active;
+  const items = db.items.filter((it) => it.type === s.type).sort((a, b) =>
+    (groupById(a.groupId)?.order || 0) - (groupById(b.groupId)?.order || 0) || a.order - b.order);
+  const prev = finalsOf(s.type).find((f) => f.seasonId !== s.id && f.seasonStart < s.start);
+  const previous = (id) => {
+    const it = prev?.data.items.find((it) => it.id === id);
+    return it ? { tg: it.tg, cur: prev.data.usage.filter((u) => u.itemId === id && !u.planned && u.seasonId === prev.seasonId).length } : null;
+  };
+  const original = Object.fromEntries(items.map((it) => [it.id, s.originalTargets?.[it.id] ?? it.tg]));
+  return { s, items, prev, previous, original, isActive };
+}
+function targetEditorHtml(ctx, starting = false) {
+  const { s, items, prev, previous, isActive } = ctx;
+  const rows = (list) => {
+    let groupId;
+    return list.map((it) => {
+      const heading = groupId !== it.groupId ? `<div class="section-t">${esc(groupById(it.groupId)?.name || '그룹 없음')}</div>` : '';
+      groupId = it.groupId;
+      const p = previous(it.id);
+      const line1 = [it.brand, it.pad, it.hood, it.kind, it.pocket].filter(Boolean).map(esc).join(' · ');
+      const line2 = [it.color, it.fit, it.material, it.model, it.length, yr2(it.yr), it.nx, !it.active ? '비활성' : ''].filter(Boolean).map(esc).join(' · ');
+      return heading + `<div class="target-item" data-target-item="${esc(it.id)}">${chip(it, 'sm', chipLabel(it))}<div class="target-body">
+        <div class="target-spec target-spec-main" title="${esc([it.brand, it.pad, it.hood, it.kind, it.pocket].filter(Boolean).join(' · '))}">${line1}</div>
+        <div class="target-spec" title="${esc([it.color, it.fit, it.material, it.model, it.length, yr2(it.yr), it.nx, it.memo].filter(Boolean).join(' · '))}">${line2 || '&nbsp;'}</div>
+        <div class="target-values"><span class="muted">${p ? `지난 목표 ${p.tg}회 / 실제 <b>${p.cur}회</b>` : '지난 기록 없음'}</span><span class="target-count-edit"><button type="button" class="target-edit" data-target-edit aria-expanded="false" aria-label="${esc(it.brand + ' ' + it.color)} 목표 수정">새 목표 <b data-target-value>${esc(it.tg)}</b>회</button><span class="target-adjust" hidden><span>새 목표</span><button type="button" data-target-step="-1" aria-label="목표 1회 줄이기">−</button><input aria-label="${esc(it.brand + ' ' + it.color)} 새 목표" type="number" name="tg_${esc(it.id)}" min="0" step="1" inputmode="numeric" required value="${esc(it.tg)}"><button type="button" data-target-step="1" aria-label="목표 1회 늘리기">+</button></span></span>
+        ${starting ? `<select class="target-action" aria-label="${esc(it.brand + ' ' + it.color)} 처리" name="act_${esc(it.id)}">${[['keep', '유지'], ['off', '비활성'], ['del', '제외']].map(([v, t]) => `<option value="${v}" ${v === (isActive(it) ? 'keep' : 'off') ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}</div></div></div>`;
+    }).join('');
+  };
+  return `<p class="muted target-note">${prev ? `참조: ${esc(prev.seasonName)} · 실제 착용 횟수 기준` : '참조할 지난 시즌 최종본이 없습니다.'}</p>
+    ${s.targetOrigin === '기능 도입' ? '<p class="muted target-note">기존 시즌의 원래 목표는 기능을 처음 적용했을 때의 목표입니다.</p>' : starting ? '<p class="muted target-note">시즌 시작 시 확정한 목표를 원래 목표로 보관합니다.</p>' : ''}
+    <div class="target-tools"><button type="button" class="btn sm" id="targetFill" ${prev ? '' : 'disabled'}>지난 시즌 실제 횟수로 일괄 채우기</button><button type="button" class="btn sm" id="targetReset">이번 시즌 원래 목표로 되돌리기</button></div>
+    <p class="muted target-note">${starting ? '유지 선택' : '활성'} 의류에 적용 · 지난 기록이 없는 옷은 입력값 유지${starting ? '<br>시작 전 되돌리기 기준: 현재 등록된 목표' : ''}</p>
+    <div class="target-total" id="targetTotal" aria-live="polite"></div>
+    ${rows(items.filter(isActive)) || '<p class="muted">활성 의류가 없습니다.</p>'}
+    ${items.some((it) => !isActive(it)) ? `<details class="target-inactive"><summary>비활성 의류 (${items.filter((it) => !isActive(it)).length}벌)</summary>${rows(items.filter((it) => !isActive(it)))}</details>` : ''}`;
+}
+function bindTargetEditor(root, ctx, starting = false) {
+  const input = (it) => root.elements['tg_' + it.id];
+  const active = (it) => starting ? root.elements['act_' + it.id].value === 'keep' : ctx.isActive(it);
+  const update = () => {
+    for (const it of ctx.items) {
+      const field = input(it), control = field.closest('.target-count-edit');
+      control.querySelector('[data-target-value]').textContent = field.value;
+      control.classList.toggle('is-changed', field.value !== '' && field.validity.valid && Number(field.value) !== Number(it.tg));
+    }
+    const list = ctx.items.filter(active);
+    const before = list.reduce((sum, it) => sum + (it.tg || 0), 0);
+    const after = list.reduce((sum, it) => sum + (Number(input(it).value) || 0), 0);
+    root.querySelector('#targetTotal').textContent = `활성 ${list.length}벌 · 목표 합계 ${before}회 → ${after}회`;
+  };
+  root.querySelector('#targetFill').onclick = () => {
+    for (const it of ctx.items.filter(active)) {
+      const p = ctx.previous(it.id);
+      if (p) input(it).value = p.cur;
+    }
+    update();
+  };
+  root.querySelector('#targetReset').onclick = () => {
+    for (const it of ctx.items.filter(active)) input(it).value = ctx.original[it.id];
+    update();
+  };
+  root.addEventListener('input', update);
+  root.addEventListener('change', update);
+  const closeEditors = () => root.querySelectorAll('.target-item.is-editing').forEach((row) => {
+    row.classList.remove('is-editing');
+    row.querySelector('.target-edit').hidden = false;
+    row.querySelector('.target-edit').setAttribute('aria-expanded', 'false');
+    row.querySelector('.target-adjust').hidden = true;
+  });
+  root.addEventListener('click', (e) => {
+    const toggle = e.target.closest('[data-target-edit]');
+    if (toggle) {
+      closeEditors();
+      const row = toggle.closest('.target-item');
+      row.classList.add('is-editing'); toggle.hidden = true; toggle.setAttribute('aria-expanded', 'true');
+      row.querySelector('.target-adjust').hidden = false;
+      row.querySelector('[data-target-step="1"]').focus({ preventScroll: true });
+      return;
+    }
+    const step = e.target.closest('[data-target-step]');
+    if (step) {
+      const field = step.closest('.target-adjust').querySelector('input');
+      const current = Number(field.value);
+      field.value = Math.max(0, (Number.isInteger(current) ? current : 0) + Number(step.dataset.targetStep));
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (!e.target.closest('.target-count-edit')) closeEditors();
+  });
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const toggle = e.target.closest('.target-item')?.querySelector('.target-edit');
+    closeEditors(); toggle?.focus();
+  });
+  root.addEventListener('focusout', () => {
+    requestAnimationFrame(() => {
+      if (!root.querySelector('.target-count-edit:focus-within')) closeEditors();
+    });
+  });
+  update();
+}
+function readTargetValues(form, items) {
+  const values = Object.fromEntries(items.map((it) => [it.id, Number(form.elements['tg_' + it.id].value)]));
+  return items.every((it) => form.elements['tg_' + it.id].value.trim() !== '' && Number.isInteger(values[it.id]) && values[it.id] >= 0) ? values : null;
+}
+function viewTargets(sid) {
+  const s = seasonById(sid);
+  setTop({ title: '목표 횟수 전체 설정', back: true }); setNav('settings');
+  if (!s || s.status !== 'active') {
+    $app.innerHTML = '<div class="card">진행중인 시즌에서 목표 횟수를 설정할 수 있습니다.</div>'; return;
+  }
+  const ctx = targetContext(s);
+  $app.innerHTML = `<h2>${esc(s.name)}</h2><form id="targetForm">${targetEditorHtml(ctx)}<div class="target-footer"><button type="button" class="btn" id="targetCancel">취소</button><button class="btn pri" type="submit">전체 적용</button></div></form>`;
+  const form = document.getElementById('targetForm');
+  bindTargetEditor(form, ctx);
+  document.getElementById('targetCancel').onclick = () => go('#/settings');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const values = readTargetValues(form, ctx.items);
+    if (!values) { alert('목표 횟수는 0 이상의 정수로 입력하세요.'); return; }
+    for (const it of ctx.items) it.tg = values[it.id];
+    save(); go('#/settings'); toast('목표 횟수를 전체 적용했습니다');
+  };
+}
+
 // ---------- 준비중 시즌 시작: 목록 정리(유지/비활성/제외, 새 목표) ----------
 function startSeason(sid) {
   const s = seasonById(sid);
@@ -204,33 +411,27 @@ function startSeason(sid) {
     if (confirm(`진행중인 ${act.name}을(를) 먼저 종료해야 합니다.\n종료 검토 화면으로 갈까요?`)) go('#/end/' + act.id);
     return;
   }
-  const items = db.items.filter((i) => i.type === type).sort((a, b) => (groupById(a.groupId)?.order - groupById(b.groupId)?.order) || a.order - b.order);
-  const prev = finalsOf(type)[0];
-  const prevCnt = (id) => (prev ? prev.data.usage.filter((u) => u.itemId === id && !u.planned && u.seasonId === prev.seasonId).length : null);
-  // 기본값은 지금 상태 그대로. 처분예정(Ex)은 활성이며 비활성은 사용자가 직접만 바꿈
-  const defAct = (it) => (it.active ? 'keep' : 'off');
+  const ctx = targetContext(s), { items } = ctx;
   modal(`<h2>${esc(s.name)} 시작 · 목록 정리</h2>
-    <div class="muted" style="margin-bottom:8px">${prev ? `지난 시즌(${esc(prev.seasonName)}) 결과를 보고 옷마다 정하세요.` : '옷마다 정하세요.'} 기본값은 지금 상태 그대로입니다(처분예정도 '유지'). 비활성으로 바꿀 옷만 직접 고르세요. New 표시는 산 해와 다음 해까지만 남고, 그보다 오래된 옷은 지워집니다.</div>
-    <form id="f"><div class="tblwrap" style="max-height:55vh;overflow:auto"><table class="sheet stbl" style="font-size:12px"><thead><tr><th>의류</th><th>지난</th><th>목표</th><th>처리</th></tr></thead><tbody>
-    ${items.map((it) => { const c = prevCnt(it.id); return `<tr><td>${chip(it, 'sm')} <b>${esc(it.brand)}</b> ${esc(it.color)} · ${esc(it.kind)}${it.nx === 'Ex' ? ' <span class="badge b-ex">Ex</span>' : ''}</td>
-      <td class="num">${c == null ? '-' : `${c}/${it.tg}`}</td>
-      <td><input type="number" min="0" name="tg_${it.id}" value="${esc(it.tg)}" ></td>
-      <td><select name="act_${it.id}">${[['keep', '유지'], ['off', '비활성'], ['del', '제외']].map(([v, t]) => `<option value="${v}" ${defAct(it) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td></tr>`; }).join('')}
-    </tbody></table></div>
+    <div class="muted target-note" style="margin-bottom:8px">이 시즌에 적용되는 상태를 불러왔습니다. ‘비활성’은 이 시즌까지 표시하고 다음 시즌부터 숨깁니다. 처분예정은 활성과 별개입니다. New는 산 해와 다음 해까지만 남습니다.</div>
+    <form id="f"><div class="target-start">${targetEditorHtml(ctx, true)}</div>
     <div class="muted" style="margin-top:6px">'제외'는 목록에서 삭제합니다. 지난 시즌 기록은 최종본에 남습니다.</div>
     <div class="row" style="margin-top:12px"><span class="grow"></span><button type="button" class="btn" id="cancel">취소</button><button class="btn pri">${esc(s.name)} 시작</button></div></form>`, (m, close) => {
     const f = m.querySelector('#f');
+    bindTargetEditor(f, ctx, true);
     m.querySelector('#cancel').onclick = close;
     f.onsubmit = (e) => {
       e.preventDefault();
+      const targets = readTargetValues(f, items);
+      if (!targets) { alert('목표 횟수는 0 이상의 정수로 입력하세요.'); return; }
       const v = Object.fromEntries(new FormData(f));
       const del = items.filter((it) => v['act_' + it.id] === 'del');
       if (del.length && !confirm(`${del.length}벌을 목록에서 제외(삭제)합니다. 계속할까요?`)) return;
       for (const it of items) {
         const a = v['act_' + it.id];
-        it.tg = Number(v['tg_' + it.id]) || 0;
-        if (a === 'off') it.active = false;
-        if (a === 'keep') it.active = true;
+        it.tg = targets[it.id];
+        if (a !== 'del' && (a === 'keep') !== itemStateInfo(db, it, seasonYear(s)).active)
+          setItemState(db, it, a === 'keep', seasonYear(s));
       }
       // New는 산 해와 다음 해까지 (예: SS 2027 시작 → 26·27년 산만 New 유지)
       const sy = Number(s.start.slice(2, 4));
@@ -241,6 +442,8 @@ function startSeason(sid) {
       normalizeOrder(db);
       s.status = 'active';
       db.currentSeason[type] = s.id;
+      s.originalTargets = Object.fromEntries(db.items.filter((it) => it.type === type).map((it) => [it.id, it.tg]));
+      s.targetOrigin = '시즌 시작';
       save(); close();
       toast(`${s.name} 시작`);
       go('#/');
@@ -249,6 +452,7 @@ function startSeason(sid) {
 }
 
 // ---------- 지난 시즌 보기 (최종본) ----------
+let pastShowOff = false;
 function viewPast(snapId) {
   const snap = loadSnaps().find((x) => x.id === snapId);
   if (!snap) return go('#/settings');
@@ -256,9 +460,10 @@ function viewPast(snapId) {
   setNav('home');
   const live = db;
   db = snapDb(snap); // 화면을 그리는 동안만 최종본 데이터로
+  normalizeItemStates(db);
   let h;
   try {
-    const items = db.items;
+    const items = db.items.filter((it) => pastShowOff || itemStateInfo(db, it).visible);
     const tot = groupStats(db, items);
     const s = db.seasons.find((x) => x.id === snap.seasonId) || {};
     h = `<div class="banner">${esc(snap.seasonName)} 최종본 (${snap.created.slice(0, 10)} 저장) · 사용일은 의류 상세에서 고칠 수 있습니다</div>
@@ -268,6 +473,7 @@ function viewPast(snapId) {
         <div><b>${tot.ach}<span class="muted">/${tot.n}</span></b><span class="muted">목표달성</span></div>
         <div><b>${tot.n}</b><span class="muted">의류</span></div>
       </div></div>`;
+    h += `<button class="btn sm${pastShowOff ? ' pri' : ''}" id="pastInactive">비활성 표시</button>`;
     for (const g of [...db.groups].sort((a, b) => a.order - b.order)) {
       const list = items.filter((i) => i.groupId === g.id).sort((a, b) => a.order - b.order);
       if (!list.length) continue;
@@ -277,6 +483,7 @@ function viewPast(snapId) {
     }
   } finally { db = live; }
   $app.innerHTML = h;
+  document.getElementById('pastInactive').onclick = () => { const restore = keepScroll(); pastShowOff = !pastShowOff; restore(); };
   $app.querySelectorAll('[data-pu]').forEach((e) => e.removeAttribute('data-pu')); // 보기 전용 (고치기는 의류 상세의 사용일 기록에서)
 }
 

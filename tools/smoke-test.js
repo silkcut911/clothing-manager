@@ -53,7 +53,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     check('그룹 정렬 선택: ' + label, await page.evaluate(({ value, label }) => {
       const ids = [...document.querySelectorAll('[data-i]')].map((el) => el.dataset.i);
       const stats = ids.map((id) => { const it = itemById(id), s = itemStats(db, it); return value === 'less' ? s.cur - it.tg : s.last || ''; });
-      const sorted = value === 'order' ? ids.join() === groupItems(location.hash.split('/')[2]).map((it) => it.id).join()
+      const sorted = value === 'order' ? ids.join() === groupItems(location.hash.split('/')[2]).filter((it) => groupFilter.showOff || itemStateInfo(db, it).visible).map((it) => it.id).join()
         : stats.every((v, i) => !i || stats[i - 1] <= v);
       return sorted && document.querySelectorAll('[data-sort]').length === 1 &&
         document.querySelector('[data-sort]').textContent === label + ' ▾' && !document.querySelector('.modal-bg');
@@ -500,9 +500,9 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     const standard = ids() === 'A,B,E,C';
     db.usage.push(record('A', addDays(date, -1)), record('E', addDays(date, -4)), record('E', addDays(date, -3)));
     const achieved = ids() === 'B,F,C';
-    itemById('B').active = false;
+    setItemState(db, itemById('B'), false, windowYear(type, date));
     const inactive = ids() === 'C,F';
-    itemById('B').active = true;
+    setItemState(db, itemById('B'), true, windowYear(type, date));
     itemById('A').tg = 10; itemById('E').tg = 10;
     const targetChanged = ids() === 'A,B,E,C';
     db.usage.push(record('B', date), record('C', date, true));

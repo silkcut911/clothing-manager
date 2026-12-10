@@ -20,6 +20,8 @@ function load() {
   return buildSeedDB();
 }
 function save() {
+  normalizeItemStates(db);
+  normalizeSeasonTargets(db);
   syncTerms(db);
   normalizeDailyChecks(db);
   keepPrevVersion(lastSavedJson);
@@ -360,9 +362,10 @@ function setNav(active) {
 }
 
 function render() {
+  normalizeItemStates(db);
   document.querySelector('.fab')?.remove();
   const [, view, arg, mode] = (location.hash || '#/').split('/');
-  const views = { '': viewHome, group: viewGroup, item: viewItem, day: viewDay, wear: viewWear, checks: viewWearChecks, cal: viewCal, settings: viewSettings, end: viewEnd, past: viewPast };
+  const views = { '': viewHome, group: viewGroup, item: viewItem, day: viewDay, wear: viewWear, checks: viewWearChecks, cal: viewCal, settings: viewSettings, end: viewEnd, past: viewPast, targets: viewTargets };
   if (view === 'day') viewDay(arg ? decodeURIComponent(arg) : undefined, mode === 'input');
   else (views[view] || viewHome)(arg ? decodeURIComponent(arg) : undefined);
   window.scrollTo(0, !view && homeSearch.active ? homeSearch.scrollY : 0);
@@ -422,8 +425,10 @@ let homeRecommendationsOpen = false;
 function wearListHtml(records, empty = '등록된 옷이 없습니다.', confirmToday = false) {
   return `<div class="card">${records.length ? records.map((u) => {
     const it = itemById(u.itemId);
-    const spec = [it.kind, it.pad, it.hood, it.length, it.fit, it.pocket, it.material].filter(Boolean).map(esc).join(' · ');
-    return `<a class="list-date plan1" data-wear="${esc(u.id)}" ${confirmToday && u.planned && u.date === todayStr() ? `data-pu="${esc(u.id)}"` : ''} href="#/item/${it.id}">${chip(it, 'sm')}<span class="grow ell"><b>${esc(it.brand)}</b>${spec ? ' · ' + spec : ''}</span><span class="pc">${itemStats(db, it).cur}/${it.tg}</span><span class="badge ${u.planned ? 'b-plan' : ''}">${md(u.date)} (${weekday(u.date)}) · ${u.planned ? '계획' : '실제착용'}${u.planned && u.date < todayStr() ? ' !' : ''}</span></a>`;
+    const group = confirmToday ? Array.from(groupById(it.groupId)?.name || '').slice(0, 5).join('') : '';
+    const spec = [group, it.kind, it.pad, it.hood, it.length, it.fit, it.pocket, it.material].filter(Boolean).map(esc).join(' · ');
+    const dateLabel = confirmToday ? `${md(u.date)}(${weekday(u.date)}) ${u.planned ? '계획' : '실제착용'}` : `${md(u.date)} (${weekday(u.date)}) · ${u.planned ? '계획' : '실제착용'}`;
+    return `<a class="list-date plan1" data-wear="${esc(u.id)}" ${confirmToday && u.planned && u.date === todayStr() ? `data-pu="${esc(u.id)}"` : ''} href="#/item/${it.id}">${chip(it, 'sm')}<span class="grow ell"><b>${esc(it.brand)}</b>${spec ? ' · ' + spec : ''}</span><span class="pc">${itemStats(db, it).cur}/${it.tg}</span><span class="badge ${u.planned ? 'b-plan' : ''}">${dateLabel}${u.planned && u.date < todayStr() ? ' !' : ''}</span></a>`;
   }).join('') : `<div class="muted">${empty}</div>`}</div>`;
 }
 function viewHome() {
@@ -431,7 +436,7 @@ function viewHome() {
   setNav('home');
   const type = db.viewType;
   const groups = typeGroups(type);
-  const allItems = db.items.filter((i) => i.type === type);
+  const allItems = db.items.filter((i) => i.type === type && itemStateInfo(db, i).visible);
   const tot = groupStats(db, allItems);
   const prog = seasonProgress(db, type, tot.tg);
   // 오늘 착용·전체 계획을 안내 메시지보다 먼저 표시한다.
@@ -476,7 +481,7 @@ function viewHome() {
   else if (mode === 'table') h += homeTable(groups, true);
   else {
     for (const g of groups) {
-      const items = groupItems(g.id);
+      const items = groupItems(g.id).filter((it) => itemStateInfo(db, it).visible);
       const st = groupStats(db, items);
       h += `<div class="gcard" data-g="${g.id}">
         <div class="row"><span class="name grow">${esc(g.name)}</span><span class="muted">${tempLabel(g)} · ${st.n}벌 ›</span></div>
@@ -528,7 +533,7 @@ function homeTable(groups, datesAfterColor = false) {
   cols.splice(datesAfterColor ? 6 : cols.length, 0, 'Dates');
   let t = `<div class="tblwrap"><table class="sheet"><thead><tr>${cols.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>`;
   for (const g of groups) {
-    const items = groupItems(g.id);
+    const items = groupItems(g.id).filter((it) => itemStateInfo(db, it).visible);
     const st = groupStats(db, items);
     t += `<tr class="ghead" data-g="${g.id}"><td colspan="${cols.length}"><b>${esc(g.name)}</b> <span class="muted">${tempLabel(g)}</span>
       <span class="gst">사용 <b>${st.cur}</b>/${st.tg} (${pct(st.pct)}) · 달성 <b>${st.ach}</b>/${st.n} (${pct(st.n ? st.ach / st.n : 0)})</span></td></tr>`;
@@ -568,27 +573,27 @@ function bindBanners() {
   document.getElementById('bnBackup')?.addEventListener('click', (e) => { e.preventDefault(); exportXlsx(); });}
 
 // ---------- 그룹 ----------
-let groupFilter = { showOff: true, sort: 'order', edit: false };
+let groupFilter = { showOff: false, sort: 'order', edit: false };
 const groupSorts = { order: '기본순', less: '목표 미달순', last: '오래 안 입은 순' };
 function viewGroup(gid) {
   const g = groupById(gid);
   if (!g) return go('#/');
   const all = groupItems(gid);
-  const st = groupStats(db, all);
+  const st = groupStats(db, all.filter((it) => itemStateInfo(db, it).visible));
   const prog = seasonProgress(db, g.type, st.tg);
   setTop({ title: `${g.name}  ${tempLabel(g)}`, back: true });
   setNav('home');
   const editing = groupFilter.edit;
   let items = all.map((it) => ({ it, s: itemStats(db, it) }));
   if (!editing) {
-    if (!groupFilter.showOff) items = items.filter((x) => x.it.active);
+    if (!groupFilter.showOff) items = items.filter((x) => itemStateInfo(db, x.it).visible);
     if (groupFilter.sort === 'less') items.sort((a, b) => (a.s.cur - a.it.tg) - (b.s.cur - b.it.tg));
     if (groupFilter.sort === 'last') items.sort((a, b) => (a.s.last || '').localeCompare(b.s.last || ''));
   }
   const today = todayStr();
 
   let h = `<div class="card">
-      <div class="boxes">${all.map((it) => `<i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}"></i>`).join('')}</div>
+      <div class="boxes">${all.filter((it) => groupFilter.showOff || itemStateInfo(db, it).visible).map((it) => `<i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}"></i>`).join('')}</div>
       ${usageBar(st, prog?.ratio, groupDates(all))}
     </div>
     <div class="tabs group-tabs">` + (editing
@@ -706,6 +711,7 @@ function viewItem(id) {
           <button class="btn sm danger" data-del="${u.id}">삭제</button></div>`).join('') : '<div class="muted">기록 없음</div>'}
     </div>
     ${pastSeasonsHtml(it)}
+    ${itemStateSection(it)}
     <div class="card">
       <div class="row" style="margin-bottom:8px"><div class="title grow">상세 정보</div><button class="btn sm" id="editBtn">수정</button></div>
       <dl class="kv kv2">
@@ -717,6 +723,7 @@ function viewItem(id) {
   $app.innerHTML = h;
   document.getElementById('addBtn').onclick = () => askUsage(id);
   document.getElementById('editBtn').onclick = () => editItem(id);
+  bindItemStateSection(it);
   $app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {
     const u = db.usage.find((x) => x.id === b.dataset.del);
     if (confirm(`${u.date} 기록을 삭제할까요?`)) { removeUsage(u.id); render(); }
@@ -769,14 +776,14 @@ function editItem(id, gid) {
   if (isNew && !gid) gid = typeGroups()[0]?.id;
   if (isNew && !gid) return alert('먼저 설정에서 그룹을 만드세요.');
   const type = isNew ? groupById(gid).type : itemById(id).type;
-  const it = isNew ? { type, groupId: gid, active: true, tg: 2, nx: 'New', yr: new Date().getFullYear() % 100, brand: '', color: '', model: '', hood: '', length: '', fit: '', pad: '', pocket: '', material: '', kind: '', memo: '' } : { ...itemById(id) };
+  const it = isNew ? { type, groupId: gid, active: true, tg: 2, nx: 'New', yr: new Date().getFullYear() % 100, brand: '', color: '', model: '', hood: '', length: '', fit: '', pad: '', pocket: '', material: '', kind: '', memo: '' } : { ...itemById(id), active: itemById(id).active };
   const vals = (k) => db.terms[k] || [];
   const groups = typeGroups(type);
   const html = `<h2>${isNew ? '의류 추가' : '의류 수정'}</h2><form class="form" id="f">
     <div class="two">
       <div><label>그룹</label><select name="groupId" data-combo>${groups.map((g) => `<option value="${g.id}" ${g.id === it.groupId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}<option value="__new">+ 새 그룹…</option></select>
         <input name="groupId__new" placeholder="새 그룹 이름" hidden style="margin-top:4px"></div>
-      <div><label>상태</label><select name="active"><option value="1" ${it.active ? 'selected' : ''}>활성</option><option value="0" ${!it.active ? 'selected' : ''}>비활성</option></select></div>
+      <div><label>상태</label>${isNew ? '<select name="active"><option value="1">활성</option><option value="0">비활성</option></select>' : `<div class="muted">${it.active ? '활성' : '비활성'} · 의류 상세의 ‘시즌별 상태’에서 변경</div>`}</div>
     </div>
     <label>Brand *</label>${combo('brand', vals('brand'), it.brand, { none: '— 선택 —' })}
     <label>Color *</label>
@@ -835,7 +842,9 @@ function editItem(id, gid) {
         db.groups.push({ id: groupId, type, name, temp: '', order: Math.max(0, ...groups.map((g) => g.order)) + 1 });
       }
       if (!db.colors.find((c) => c.name === color)) db.colors.push({ name: color, hex: v.color__hex || '#888888' });
-      const out = { ...it, groupId, active: v.active === '1', brand, color, tg: Number(v.tg) || 0, nx: v.nx, yr: normalizeYr(v.yr), memo: v.memo.trim() };
+      const out = { ...it, groupId, brand, color, tg: Number(v.tg) || 0, nx: v.nx, yr: normalizeYr(v.yr), memo: v.memo.trim() };
+      delete out.active;
+      if (isNew) { out.stateHistory = []; if (v.active === '0') setItemState(db, out, false); }
       for (const [k] of FIELDS.slice(1)) out[k] = normalizeTerm(k, pick(k));
       if (v.hood === '__new' && out.hood) { const nk = neckKey(out.hood); if (v.hood__neck === 'plain') delete db.neck[nk]; else db.neck[nk] = v.hood__neck; }
       if (isNew) { out.id = nextId('C', db.items, 3); out.order = nextOrder(out.groupId); db.items.push(out); }
@@ -927,7 +936,7 @@ function dayRecommendations(date) {
   const excluded = new Set(db.usage.filter((u) => u.date === date || (u.planned && u.date >= date)).map((u) => u.itemId));
   const selected = [], seen = new Set();
   const add = (it, reason) => {
-    if (!it.active || excluded.has(it.id) || seen.has(it.id) || windowYear(it.type, date) == null) return false;
+    if (!itemStateInfo(db, it, windowYear(it.type, date)).active || excluded.has(it.id) || seen.has(it.id) || windowYear(it.type, date) == null) return false;
     if (itemStats(db, it).achieved) return false;
     seen.add(it.id); selected.push({ it, reason }); return true;
   };
@@ -983,7 +992,7 @@ function updateDaySearch(date) {
   if (!daySearch.query.trim()) {
     target.innerHTML = '<div class="empty">브랜드, 색상, 모델명 등으로 의류를 검색하세요.</div>'; return;
   }
-  const found = searchItems(daySearch.query, daySearch.scope).filter((it) => it.active);
+  const found = searchItems(daySearch.query, daySearch.scope).filter((it) => itemStateInfo(db, it, windowYear(it.type, date)).active);
   let h = `<div class="section-t" role="status">검색 결과 ${found.length}벌</div>`;
   if (!found.length) h += '<div class="empty">검색 결과가 없습니다.</div>';
   for (const type of ['FW', 'SS']) for (const group of typeGroups(type)) {
@@ -1033,7 +1042,7 @@ function viewDay(date, inputOnly = false) {
     <div class="row" style="margin-top:8px"><select id="daySearchScope" aria-label="검색 범위" style="flex:1"><option value="current" ${daySearch.scope === 'current' ? 'selected' : ''}>현재 ${db.viewType}</option><option value="all" ${daySearch.scope === 'all' ? 'selected' : ''}>FW·SS 전체</option></select><button class="btn sm" id="daySearchClear">검색 초기화</button></div></div><div id="daySearchResults"></div>`;
   h += `<section id="dayGroupItems"><div class="section-t">${isFuture ? '계획 입력 · 그룹별 의류' : '그룹별 의류'}</div>`;
   h += `<div class="tabs">${groups.map((g) => `<button data-pg="${g.id}" class="${g.id === pickGroup ? 'on' : ''}">${esc(g.name)}</button>`).join('')}</div>`;
-  const cands = pickGroup ? groupItems(pickGroup).filter((i) => i.active) : [];
+  const cands = pickGroup ? groupItems(pickGroup).filter((i) => itemStateInfo(db, i, windowYear(i.type, date)).active) : [];
   const nOn = (it) => recs.filter((r) => r.it.id === it.id).length;
   h += cands.length ? `<div class="clist">` + itemTable(cands, {
     rowAttr: (it) => `data-add="${it.id}"`,

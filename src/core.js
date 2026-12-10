@@ -35,6 +35,54 @@ function missingWearDays(db, today = todayStr()) {
 const SEASON_STATUS = { active: '진행중', ready: '준비중', ended: '종료' };
 function normalizeSeasons(db) {
   for (const s of db.seasons) if (!SEASON_STATUS[s.status]) s.status = db.currentSeason[s.type] === s.id ? 'active' : 'ended';
+  normalizeItemStates(db);
+  normalizeSeasonTargets(db);
+}
+// 적용 시즌의 집계 연도와 상태만 저장한다. null은 기존 자료의 적용 시즌 미지정이다.
+function itemStateYear(db, item) {
+  const selected = db.seasons.find((s) => s.id === db.currentSeason[item.type]);
+  const seasons = [...db.seasons].filter((s) => s.type === item.type).sort((a, b) => seasonYear(b) - seasonYear(a));
+  const latest = seasons.find((s) => s.status !== 'ready') || seasons[0];
+  return selected ? seasonYear(selected) : latest ? seasonYear(latest) : windowYear(item.type, todayStr()) ?? Number(todayStr().slice(0, 4));
+}
+function itemStateInfo(db, item, year = itemStateYear(db, item)) {
+  if (!Array.isArray(item.stateHistory)) {
+    const active = Object.getOwnPropertyDescriptor(item, 'active')?.value !== false;
+    return { active, visible: active, season: null };
+  }
+  const event = [...item.stateHistory].filter((e) => e.season == null || e.season <= year)
+    .sort((a, b) => (a.season ?? -1) - (b.season ?? -1)).at(-1);
+  const active = !event || event.status === 'active';
+  return { active, visible: active || event.season === year, season: event?.season ?? null };
+}
+function setItemState(db, item, active, season = itemStateYear(db, item)) {
+  item.stateHistory ||= [];
+  item.stateHistory = item.stateHistory.filter((e) => e.season !== season);
+  item.stateHistory.push({ season, status: active ? 'active' : 'inactive' });
+  item.stateHistory.sort((a, b) => (a.season ?? -1) - (b.season ?? -1));
+}
+function normalizeItemStates(db) {
+  for (const it of db.items) {
+    const legacy = Object.getOwnPropertyDescriptor(it, 'active');
+    const hadHistory = Array.isArray(it.stateHistory);
+    it.stateHistory = hadHistory ? it.stateHistory.map((e) => ({ season: e.season, status: e.status }))
+      : legacy?.value === false ? [{ season: null, status: 'inactive' }] : [];
+    // 기존 화면 코드용 계산 속성. 별도 상태 값으로 JSON에 저장하지 않는다.
+    if (hadHistory && legacy && 'value' in legacy && typeof legacy.value === 'boolean' && legacy.value !== itemStateInfo(db, it).active)
+      setItemState(db, it, legacy.value);
+    Object.defineProperty(it, 'active', { configurable: true, enumerable: false,
+      get: () => itemStateInfo(db, it).active,
+      set: (value) => { if (!!value !== itemStateInfo(db, it).active) setItemState(db, it, !!value); } });
+  }
+}
+// 기존 시즌은 기능 도입 시 목표를 한 번 보관하고, 새 의류는 처음 등록한 목표를 보관한다.
+function normalizeSeasonTargets(db) {
+  for (const s of db.seasons.filter((s) => s.status === 'active')) {
+    if (!s.originalTargets) { s.originalTargets = {}; s.targetOrigin = '기능 도입'; }
+    for (const it of db.items.filter((it) => it.type === s.type)) {
+      if (!Object.hasOwn(s.originalTargets, it.id)) s.originalTargets[it.id] = it.tg || 0;
+    }
+  }
 }
 
 // 그룹 기온: 최저/최고 두 칸 → 한 칸(기온 · 추천월 자유 입력)
@@ -107,10 +155,11 @@ function itemStats(db, item) {
 function groupStats(db, items) {
   let cur = 0, tg = 0, ach = 0;
   for (const it of items) {
+    if (!itemStateInfo(db, it).visible) continue;
     const s = itemStats(db, it);
     cur += s.cur; tg += it.tg || 0; if (s.achieved) ach++;
   }
-  return { cur, tg, ach, n: items.length, pct: tg ? cur / tg : 0 };
+  return { cur, tg, ach, n: items.filter((it) => itemStateInfo(db, it).visible).length, pct: tg ? cur / tg : 0 };
 }
 
 // 시즌 경과율과 예상 사용 횟수
@@ -243,6 +292,7 @@ function normalizeOrder(db) {
 }
 
 function dbToWorkbook(XLSX, db, kind = '') { // kind: 최신본 / 시즌최종본 (정보 시트에 적음)
+  normalizeItemStates(db);
   const gName = Object.fromEntries(db.groups.map((g) => [g.id, g.name]));
   const gOrder = Object.fromEntries(db.groups.map((g) => [g.id, g.order]));
   const sorted = [...db.items].sort((a, b) => a.type.localeCompare(b.type) || (gOrder[a.groupId] ?? 99) - (gOrder[b.groupId] ?? 99) || a.order - b.order);
@@ -275,7 +325,7 @@ function dbToWorkbook(XLSX, db, kind = '') { // kind: 최신본 / 시즌최종�
     ...(kind ? [{ '항목': '파일종류', '값': kind }] : []),
     { '항목': '저장일시', '값': new Date().toLocaleString('ko-KR') },
     { '항목': '형식버전', '값': db.version },
-    { '항목': '안내', '값': '의류목록의 Cur Us/그룹/마지막사용일/사용일 열은 계산값이라 불러올 때 무시됩니다. 사용일 수정은 사용기록FW/사용기록SS 시트에서 하세요.' },
+    { '항목': '안내', '값': '의류목록의 활성/Cur Us/그룹/마지막사용일/사용일 열은 계산값입니다. 상태는 의류상태 시트의 적용시즌·상태를, 사용일은 사용기록FW/사용기록SS 시트를 수정하세요.' },
   ];
 
   const wb = XLSX.utils.book_new();
@@ -292,6 +342,11 @@ function dbToWorkbook(XLSX, db, kind = '') { // kind: 최신본 / 시즌최종�
   add('색상', colors, ['색상명', '색상코드'], [16, 10]);
   add('속성값', terms, ['항목', '값', '그림'], [10, 24, 6]); // 그림: Hood 값의 옷 그림 목 모양(후드/칼라/일반)
   add('시즌', seasons, ['ID', '구분', '이름', '시작일', '종료일', '현재', '상태'], [8, 5, 12, 11, 11, 5, 7]);
+  add('의류상태', db.items.flatMap((it) => it.stateHistory.map((e) => ({ '의류ID': it.id,
+    '적용시즌': e.season ?? '미지정', '상태': e.status === 'active' ? '활성' : '비활성' }))), ['의류ID', '적용시즌', '상태'], [10, 12, 10]);
+  add('시즌목표', db.seasons.flatMap((s) => Object.entries(s.originalTargets || {}).map(([id, tg]) =>
+    ({ '시즌ID': s.id, '의류ID': id, '원래목표': tg, '기준': s.targetOrigin || '시즌 시작' }))),
+    ['시즌ID', '의류ID', '원래목표', '기준'], [14, 10, 10, 14]);
   add('정보', info, ['항목', '값'], [10, 80]);
   const checks = db.dailyChecks || { start: todayStr(), none: [] };
   add('착용확인', [{ '항목': '시작일', '날짜': checks.start }, ...checks.none.map((date) => ({ '항목': '착용 의류 없음', '날짜': date }))], ['항목', '날짜'], [20, 12]);
@@ -323,6 +378,14 @@ function workbookToDb(XLSX, wb) {
   const currentSeason = { FW: null, SS: null };
   for (const s of seasons) if (s.cur) currentSeason[s.type] = s.id;
   seasons.forEach((s) => delete s.cur);
+  if (wb.Sheets['시즌목표']) for (const r of rows('시즌목표')) {
+    const s = seasons.find((s) => s.id === str(r['시즌ID']));
+    const tg = Number(r['원래목표']), id = str(r['의류ID']);
+    if (s && id && r['원래목표'] !== '' && Number.isInteger(tg) && tg >= 0) {
+      (s.originalTargets ||= {})[id] = tg;
+      s.targetOrigin = str(r['기준']) || '시즌 시작';
+    }
+  }
 
   const groups = rows('그룹').map((r) => ({
     id: str(r['ID']), type: str(r['시즌구분']) || 'FW', name: str(r['그룹명']), order: num(r['순서']),
@@ -342,6 +405,18 @@ function workbookToDb(XLSX, wb) {
     it.type = it.type || 'FW';
     return it;
   }).filter((i) => i.id);
+  if (wb.Sheets['의류상태']) {
+    for (const it of items) { it.stateHistory = []; delete it.active; }
+    for (const r of rows('의류상태')) {
+      const it = items.find((it) => it.id === str(r['의류ID']));
+      if (!it) continue;
+      const season = str(r['적용시즌']) === '미지정' || str(r['적용시즌']) === '' ? null : Number(r['적용시즌']);
+      const status = { '활성': 'active', '비활성': 'inactive' }[str(r['상태'])];
+      if (!status || (season != null && (!Number.isInteger(season) || season < 1900 || season > 9999)) || it.stateHistory.some((e) => e.season === season))
+        throw new Error(`의류상태 시트의 ${it.id} 적용 시즌·상태를 확인하세요.`);
+      it.stateHistory.push({ season, status });
+    }
+  }
   normalizeOrder({ items });
 
   const ids = new Set(items.map((i) => i.id));
@@ -388,5 +463,5 @@ function workbookToDb(XLSX, wb) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { NECK_DEFAULT, NECK_NAME, neckKey, ensureNeck, moveModels, HOOD_TO_MODEL, countWindow, windowYear, seasonYear, seasonForDate, relinkSeasons, WINDOW_TEXT, todayStr, addDays, daysBetween, weekday, normalizeGroups, normalizeSeasons, SEASON_STATUS, normalizeOrder, normalizeTerm, normalizeTerms, normalizeYr, syncTerms, TERM_FIELDS, TERMS_VERSION, seasonOf, itemStats, groupStats, seasonProgress, dbToWorkbook, workbookToDb };
+  module.exports = { normalizeItemStates, itemStateYear, itemStateInfo, setItemState, NECK_DEFAULT, NECK_NAME, neckKey, ensureNeck, moveModels, HOOD_TO_MODEL, countWindow, windowYear, seasonYear, seasonForDate, relinkSeasons, WINDOW_TEXT, todayStr, addDays, daysBetween, weekday, normalizeGroups, normalizeSeasons, SEASON_STATUS, normalizeOrder, normalizeTerm, normalizeTerms, normalizeYr, syncTerms, TERM_FIELDS, TERMS_VERSION, seasonOf, itemStats, groupStats, seasonProgress, dbToWorkbook, workbookToDb };
 }

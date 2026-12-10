@@ -20,6 +20,7 @@ if (!db.meta.ss2026) {
     addSeedSS(db, () => finalsOf('SS').some((f) => f.seasonId === 'SS2026') || addSnap(makeSnap('SS', 'final', { name: 'SS 2026 최종본', baseDate: '2026-09-30', seasonId: 'SS2026' })));
   db.meta.ss2026 = true;
 }
+migrateStateSnapshots(); // 기존 최종본도 시즌별 상태 구조로 한 번 변환
 save();
 render();
 // 앱을 켜 둔 채 날짜가 바뀌어도 오늘의 착용 확인을 갱신한다.
