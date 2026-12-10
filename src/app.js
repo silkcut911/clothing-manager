@@ -117,10 +117,15 @@ const NOWRAP = new Set(['fit', 'hood', 'length', 'kind', 'pocket', 'model']);
 // 색 상자 안 표시: N(New), Ex(처분예정), Off(비활성)
 const chipLabel = (it) => (!it.active ? 'Off' : it.nx === 'Ex' ? 'Ex' : it.nx === 'New' ? 'N' : '');
 // 홈과 그룹 상세 상단에서 같은 크기·브랜드 상태 표시를 사용한다.
+const garmentUsageState = (stats) => stats.cur === 0 ? 'unworn' : stats.achieved ? 'achieved' : 'partial';
+function usageCountHtml(it, stats) {
+  const state = garmentUsageState(stats);
+  return `<div class="cnt is-${state}${state === 'achieved' ? ' ach' : ''}" title="${stats.achieved ? '목표 달성' : ''}">${stats.cur}<span class="muted">/${it.tg}</span></div>`;
+}
 function garmentStrip(items) {
   return `<div class="boxes home-garments">${items.map((it) => {
     const stats = itemStats(db, it);
-    const state = stats.cur === 0 ? 'unworn' : stats.achieved ? 'achieved' : 'partial';
+    const state = garmentUsageState(stats);
     const label = { unworn: '미착용', achieved: '목표 달성', partial: '목표 미달' }[state];
     return `<span class="home-garment" data-garment="${esc(it.id)}" title="${esc(it.brand + ' ' + it.color)} · ${stats.cur}/${it.tg}회 · ${label}"><i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}" aria-hidden="true"></i><span class="home-garment-brand is-${state}">${esc(Array.from(it.brand || '').slice(0, 5).join(''))}</span></span>`;
   }).join('')}</div>`;
@@ -635,7 +640,7 @@ function viewGroup(gid) {
       headRight: '사용',
       rowAttr: (it) => `data-i="${it.id}"`,
       rowClass: (it) => (it.active ? '' : 'off'),
-      right: (it, { s }) => `<div class="rtw"><div class="cnt${s.achieved ? ' ach' : ''}" title="${s.achieved ? '목표 달성' : ''}">${s.cur}<span class="muted">/${it.tg}</span></div>` +
+      right: (it, { s }) => `<div class="rtw">${usageCountHtml(it, s)}` +
         (it.active ? `<button class="wear" data-wear="${it.id}" aria-label="사용일 추가">+</button>` : '<span class="wear-sp"></span>') + `</div>`,
     }) + `</div>`;
     if (!items.length) h += `<div class="empty">의류가 없습니다.</div>`;

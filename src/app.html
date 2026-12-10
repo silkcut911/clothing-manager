@@ -12,12 +12,14 @@
   --plan: #dc2626; --chip-off: #3a3a3a; --soft: #eef1f6;
   --achieved-bg: #1d4ed8;
   --partial-bg: #c7d3f5; /* 달성 파랑 25% + 흰색 75% */
+  --unworn-text: #000;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0f1115; --card: #1a1d23; --text: #e8eaee; --sub: #9aa1ad; --line: #2a2e36;
     --accent: #8fb0e8; --accent-text: #0f1115; --good: #4ade80; --bad: #f87171; --warn: #fbbf24;
     --plan: #f87171; --chip-off: #3a3a3a; --soft: #232731;
+    --unworn-text: #a9b0bd;
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -154,12 +156,9 @@ nav.bottom a.on { color: var(--accent); font-weight: 700; }
 .home-garment { display: flex; align-items: center; gap: 1px; min-width: 0; }
 .boxes .home-garment i { display: block; flex: none; width: 16.2px; height: 27px; filter: drop-shadow(0 0 .6px rgba(128,128,128,.9)); }
 .home-garment-brand { min-width: 0; overflow: hidden; white-space: nowrap; font-size: 9px; line-height: 1.2; letter-spacing: -.2px; }
-.home-garment-brand.is-unworn { color: #000; font-weight: 700; }
+.home-garment-brand.is-unworn { color: var(--unworn-text); font-weight: 700; }
 .home-garment-brand.is-partial { color: #000; background: var(--partial-bg); border-radius: 3px; padding: 1px 2px; font-weight: 700; }
 .home-garment-brand.is-achieved { color: #fff; background: var(--achieved-bg); border-radius: 3px; padding: 1px 2px; font-weight: 400; }
-@media (prefers-color-scheme: dark) {
-  .home-garment-brand.is-unworn { color: #a9b0bd; }
-}
 .chipw { display: inline-flex; flex: none; }
 .chip.xs { align-items: flex-start; padding-top: 9px; font-size: 8px; }
 .ctbl .dts { color: var(--sub); font-size: 11px; letter-spacing: -.2px; }
@@ -190,6 +189,9 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 11.5px; line-hei
 .ctbl .rtw { display: flex; align-items: center; justify-content: flex-end; gap: 3px; }
 .ctbl .cnt.ach { background: var(--achieved-bg); color: #fff; border-radius: 4px; }
 .ctbl .cnt.ach .muted { color: #fff; }
+.ctbl .cnt.is-unworn, .ctbl .cnt.is-unworn .muted { color: var(--unworn-text); font-weight: 700; }
+.ctbl .cnt.is-partial { color: #000; background: var(--partial-bg); border-radius: 4px; font-weight: 700; }
+.ctbl .cnt.is-partial .muted { color: inherit; font-weight: inherit; }
 .ctbl .rtw .wear-sp { width: 28px; }
 .ctbl .cnt { font-weight: 700; font-size: 13px; white-space: nowrap; padding: 1px 4px; }
 .ctbl .ok { color: #fff; background: #7f1d1d; border-radius: 4px; padding: 0 3px; margin-left: 2px; font-size: 11px; }

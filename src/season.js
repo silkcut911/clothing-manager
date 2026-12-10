@@ -479,7 +479,7 @@ function viewPast(snapId) {
       if (!list.length) continue;
       const st = groupStats(db, list);
       h += `<div class="section-t">${esc(g.name)} <span class="muted">${tempLabel(g)} · ${st.cur}/${st.tg}회 · 달성 ${st.ach}/${st.n}</span></div><div class="clist">` +
-        itemTable(list, { headRight: '사용', right: (it) => { const x = itemStats(db, it); return `<div class="rtw"><div class="cnt${x.achieved ? ' ach' : ''}">${x.cur}<span class="muted">/${it.tg}</span></div></div>`; } }) + `</div>`;
+        itemTable(list, { headRight: '사용', right: (it) => `<div class="rtw">${usageCountHtml(it, itemStats(db, it))}</div>` }) + `</div>`;
     }
   } finally { db = live; }
   $app.innerHTML = h;
