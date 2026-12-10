@@ -413,19 +413,32 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 2, isMobile: true }); await wait(100);
   check('착용 확인: 360px에서도 한 줄·가로 넘침 없음', await page.evaluate(() => document.querySelector('#missingWearText').scrollWidth <= document.querySelector('#missingWearText').clientWidth && document.documentElement.scrollWidth <= innerWidth + 1));
   await page.setViewport({ width: 384, height: 740, deviceScaleFactor: 2, isMobile: true });
+  const directMissingDate = await page.evaluate(() => missingWearDays(db).at(-1));
   await click('#missingWear'); await wait(100);
+  check('홈 미입력 경고 영역 선택 → 최근 미입력 날짜 입력', await page.evaluate(date => location.hash === '#/day/' + date && document.querySelector('#dt').value === date && !!document.querySelector('#noWearConfirm'), directMissingDate));
+  await page.goto(URL + '#/'); await wait(100);
+  await click('#missingWear a[href="#/day/' + directMissingDate + '"]'); await wait(100);
+  check('홈 미입력 날짜 한 번 선택 → 해당 날짜 입력 화면', await page.evaluate(date => location.hash === '#/day/' + date && document.querySelector('#dt').value === date && !!document.querySelector('#dayRecommendations'), directMissingDate));
+  await page.goto(URL + '#/'); await wait(100);
+  await click('#missingWear a[href="#/checks"]'); await wait(100);
   check('착용 확인: 전체 미확인 날짜 화면', await page.evaluate(() => location.hash === '#/checks' && document.querySelectorAll('a[href^="#/day/"]').length === 8));
   await click('#wearStartEdit');
   await page.evaluate(() => { document.querySelector('#wearStartDate').value = addDays(todayStr(), -7); document.querySelector('#wearStartForm').requestSubmit(); });
   check('착용 확인 시작일 변경', await page.evaluate(() => db.dailyChecks.start === addDays(todayStr(), -7)));
   const wearToday = await page.evaluate(() => todayStr());
-  await page.goto(URL + '#/day/' + wearToday); await wait(100);
+  await click('a[href="#/day/' + wearToday + '"]'); await wait(100);
+  check('미입력 날짜 선택 → 착용 의류 없음 입력 버튼', await page.evaluate(() => !!document.querySelector('#noWearConfirm')));
+  check('없음 확인 버튼은 추천 카드 바로 아래·날짜 카드 밖', await page.evaluate(() =>
+    document.querySelector('#dayRecommendations').nextElementSibling.id === 'noWearActions' &&
+    document.querySelector('#noWearConfirm').textContent === '착용의류 없는 날로 확인' &&
+    !document.querySelector('#dt').closest('.card').querySelector('#noWearConfirm')));
   await page.screenshot({ path: path.resolve(__dirname, '../dist/wear-check-day-384.png') });
-  await page.evaluate(() => markNoWear(todayStr()));
+  await click('#noWearConfirm');
   check('착용 의류 없음 확인 → 오늘 경고 해제', await page.evaluate(() => db.dailyChecks.none.includes(todayStr()) && !missingWearDays(db).includes(todayStr())));
   await page.reload(); await wait(100);
   check('착용 의류 없음 확인 새로고침 유지', await page.evaluate(() => db.dailyChecks.none.includes(todayStr())));
-  await page.evaluate(() => { db.dailyChecks.none = db.dailyChecks.none.filter((d) => d !== todayStr()); save(); render(); });
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/no-wear-confirmed-384.png') });
+  await click('#noWearUndo');
   check('없음 확인 취소 → 다시 미확인', await page.evaluate(() => missingWearDays(db).includes(todayStr())));
   await page.evaluate(() => markNoWear(todayStr()));
   const wearData = await page.evaluate(() => {
@@ -691,6 +704,15 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   check('달력 X 표시 384px 가로 넘침 없음', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.reload(); await wait(100);
   check('달력 X 새로고침 유지', await page.evaluate((date) => !!document.querySelector('.cal [data-d="' + date + '"] .no-wear'), calendarDates.none));
+  await click('.cal [data-d="' + calendarDates.blank + '"]'); await wait(100);
+  check('달력 빈 날짜 선택 → 없음 입력 버튼', await page.evaluate(date => location.hash === '#/day/' + date && !!document.querySelector('#noWearConfirm'), calendarDates.blank));
+  await click('#noWearConfirm');
+  await page.goto(URL + '#/cal/' + calendarDates.month); await wait(100);
+  check('달력에서 선택한 날짜 없음 입력 → X 표시', await page.evaluate(date => !!document.querySelector('.cal [data-d="' + date + '"] .no-wear'), calendarDates.blank));
+  await click('.cal [data-d="' + calendarDates.blank + '"]'); await wait(100);
+  await click('#noWearUndo');
+  await page.goto(URL + '#/cal/' + calendarDates.month); await wait(100);
+  check('없음 확인 취소 → 달력 X 제거', await page.evaluate(date => !document.querySelector('.cal [data-d="' + date + '"] .no-wear'), calendarDates.blank));
   await page.evaluate(({ date, itemId }) => { addUsage(itemId, date, { silent: true }); render(); }, { date: calendarDates.none, itemId: calendarDates.itemId });
   check('달력: 실제 착용 추가 시 없음 확인 해제·X 제거', await page.evaluate((date) => !db.dailyChecks.none.includes(date) && !document.querySelector('.cal [data-d="' + date + '"] .no-wear'), calendarDates.none));
   check('달력 화면은 달력만 표시·의류와 추천 영역 없음', await page.evaluate(() =>

@@ -448,7 +448,7 @@ function viewHome() {
   let h = `<section id="homeWear"><div class="section-t home-wear-title"><span class="grow">오늘의 옷 · 착용 계획</span>${todayPlanned ? '<span class="muted" id="todayPlanNotice">오늘 옷 눌러 확정</span>' : ''}${due ? ` <span class="badge b-plan">지난 계획 ${due}건 확인</span>` : ''}</div>${wearListHtml(wearing, '오늘 착용한 옷과 착용 계획이 없습니다.', true)}</section>`;
   h += banners('top');
   const missing = missingWearDays(db);
-  if (missing.length) h += `<button class="missing-wear" id="missingWear" aria-label="착용정보 미입력 ${missing.length}일. 미확인 날짜 전체 보기"><span id="missingWearText"></span></button>`;
+  if (missing.length) h += `<div class="missing-wear" id="missingWear" role="link" tabindex="0" aria-label="착용정보 미입력 ${missing.length}일. 가장 최근 미입력 날짜 입력"><span id="missingWearText"></span></div>`;
   h += `<button class="btn sm${homeRecommendationsOpen ? ' pri' : ''}" id="homeRecommendationsToggle" aria-expanded="${homeRecommendationsOpen}" aria-controls="homeRecommendations" style="margin-bottom:10px">추천의류 ${homeRecommendationsOpen ? '▴' : '▾'}</button>`;
   if (homeRecommendationsOpen) h += `<section id="homeRecommendations"><div class="recommend-header"><span class="section-t grow">오늘 추천의류 · ${md(todayStr())}</span><button class="btn sm" id="homeRecommendDirection" aria-label="추천 방향 전환">추천 방향 ${dayRecommendationOptions.direction === 'above' ? '↑ 이전' : '↓ 다음'}</button></div>${recommendationListHtml(todayStr(), dayRecommendations(todayStr()))}</section>`;
   let stats = '';
@@ -495,7 +495,14 @@ function viewHome() {
   if (lastFinal) stats += `<button class="btn block" onclick="go('#/past/${lastFinal.id}')" style="margin-bottom:10px">지난 시즌 보기 (${esc(lastFinal.seasonName)})</button>`;
   h += stats + banners('bottom');
   $app.innerHTML = h;
-  document.getElementById('missingWear')?.addEventListener('click', () => go('#/checks'));
+  const missingWear = document.getElementById('missingWear');
+  if (missingWear) {
+    const openMissingDay = () => go('#/day/' + missing[missing.length - 1]);
+    missingWear.addEventListener('click', (e) => { if (!e.target.closest('a')) openMissingDay(); });
+    missingWear.addEventListener('keydown', (e) => {
+      if (e.target === missingWear && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openMissingDay(); }
+    });
+  }
   document.getElementById('homeRecommendationsToggle').onclick = () => {
     const restore = keepScroll(); homeRecommendationsOpen = !homeRecommendationsOpen; restore();
   };
@@ -878,7 +885,7 @@ function fitMissingWearSummary() {
   const days = missingWearDays(db).reverse();
   let count = Math.min(8, days.length);
   do {
-    text.textContent = `착용정보 미입력: ${days.slice(0, count).map(md).join(', ')}${count < days.length ? ` … 등 총 ${days.length}일` : ''}`;
+    text.innerHTML = `착용정보 미입력: ${days.slice(0, count).map((date) => `<a href="#/day/${date}" aria-label="${date} 날짜기록 입력">${md(date)}</a>`).join(', ')} <a href="#/checks" aria-label="미입력 날짜 전체 보기">${count < days.length ? `… 등 총 ${days.length}일` : '전체'}</a>`;
     if (text.scrollWidth <= text.clientWidth || !count) break;
     count--;
   } while (count >= 0);
@@ -912,6 +919,19 @@ function markNoWear(date) {
   if (records.some((u) => u.planned)) return alert('착용예정이 남아 있습니다. 먼저 실제 착용 확정·예정 변경·삭제를 해주세요.');
   if (!confirm(`${date}에 등록된 의류를 착용하지 않았음을 확인할까요?`)) return;
   db.dailyChecks.none.push(date); save(); render();
+}
+function noWearControls(date) {
+  if (!validDay(date) || date > todayStr() || date < addDays(todayStr(), -365 * 5) || db.usage.some((u) => u.date === date)) return '';
+  return `<div class="no-wear-actions" id="noWearActions">${db.dailyChecks.none.includes(date)
+    ? '<span id="noWearStatus">착용 의류 없음으로 확인됨</span><button class="btn sm" id="noWearUndo">확인 취소</button>'
+    : '<button class="btn block" id="noWearConfirm">착용의류 없는 날로 확인</button>'}</div>`;
+}
+function bindNoWearControls(date) {
+  document.getElementById('noWearConfirm')?.addEventListener('click', () => markNoWear(date));
+  document.getElementById('noWearUndo')?.addEventListener('click', () => {
+    db.dailyChecks.none = db.dailyChecks.none.filter((d) => d !== date);
+    save(); render();
+  });
 }
 let pickGroup = null;
 const daySearch = { active: false, query: '', scope: 'current' };
@@ -1034,6 +1054,7 @@ function viewDay(date, inputOnly = false) {
       <button class="btn sm${daySearch.active ? ' pri' : ''}" id="daySearchToggle" aria-pressed="${daySearch.active}">검색</button></div>`;
     h += recommendationListHtml(date, recommendations);
     h += `</section>`;
+    h += noWearControls(date);
   } else {
     h += `<div class="row" style="justify-content:flex-end;margin-bottom:6px"><button class="btn sm${daySearch.active ? ' pri' : ''}" id="daySearchToggle" aria-pressed="${daySearch.active}">검색</button></div>`;
   }
@@ -1056,6 +1077,7 @@ function viewDay(date, inputOnly = false) {
   document.getElementById('prev').onclick = () => to(addDays(date, -1));
   document.getElementById('next').onclick = () => to(addDays(date, 1));
   document.getElementById('dt').onchange = (e) => e.target.value && to(e.target.value);
+  bindNoWearControls(date);
   document.getElementById('recommendDirection')?.addEventListener('click', () => {
     const restore = keepScroll();
     dayRecommendationOptions.direction = dayRecommendationOptions.direction === 'above' ? 'next' : 'above';
@@ -1088,6 +1110,7 @@ function viewWear(date = todayStr()) {
   setTop({ title: '날짜별 기록', back: true });
   setNav('cal');
   const records = db.usage.filter((u) => u.date === date && itemById(u.itemId));
+  if (!records.length) return go('#/day/' + date);
   $app.innerHTML = `<div class="card"><div class="row" style="gap:6px">
     <button class="btn" id="prev">‹</button><input type="date" id="dt" value="${date}" style="flex:1;text-align:center"><button class="btn" id="next">›</button>
     </div><div class="muted" style="text-align:center;margin-top:6px">${weekday(date)}요일</div></div>

@@ -45,6 +45,7 @@ nav.bottom a.on { color: var(--accent); font-weight: 700; }
 .grow { flex: 1; min-width: 0; }
 .missing-wear { display: block; width: 100%; margin: 0 0 10px; padding: 10px; border: 1px solid var(--bad); border-radius: 10px; background: var(--card); color: var(--bad); text-align: left; font: inherit; font-size: 13px; cursor: pointer; }
 .missing-wear span { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.missing-wear a { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
 .title { font-weight: 700; }
 .bar { height: 7px; background: var(--soft); border-radius: 99px; position: relative; overflow: hidden; margin-top: 6px; }
 .bar > i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 99px; }
@@ -192,6 +193,7 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 11.5px; line-hei
 .target-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .target-note { font-size: 12px; line-height: 1.5; margin: 8px 0; }
 .state-note { font-size: 12px; line-height: 1.5; margin: 8px 0; }
+.no-wear-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; font-size: 12px; }
 .target-tools .btn { white-space: normal; text-align: left; }
 .target-total { padding: 10px; border-radius: 10px; background: var(--soft); font-size: 13px; font-weight: 700; }
 .target-item { display: flex; align-items: center; gap: 4px; padding: 4px; margin-bottom: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
