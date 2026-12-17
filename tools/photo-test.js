@@ -35,7 +35,7 @@ const check = (name, value) => { assert.ok(value, name); console.log('PASS  ' + 
     fs.writeFileSync(fixturePath, Buffer.from(fixture));
     check('사진 없는 기존 데이터: 등록 버튼·사진 없음·촬영/갤러리 입력 분리', await page.evaluate(() =>
       !Object.hasOwn(itemById('C001'), 'photo') && document.querySelector('#photoChoose').textContent === '등록' &&
-      !document.querySelector('#photoDelete') && document.querySelector('.item-photo-empty') &&
+      !document.querySelector('#photoDelete') && !document.querySelector('.item-photo-size') && document.querySelector('.item-photo-empty') &&
       document.querySelector('#photoCameraIn').getAttribute('capture') === 'environment' &&
       !document.querySelector('#photoGalleryIn').hasAttribute('capture')));
 
@@ -95,6 +95,12 @@ const check = (name, value) => { assert.ok(value, name); console.log('PASS  ' + 
     check('촬영 경로와 같은 사진 재선택도 정상 처리', await page.evaluate(() => !!itemPhotoInfo(itemById('C001').photo)));
     await page.reload();
     await page.waitForSelector('img.item-photo-image');
+    check('사진 버튼 아래 용량: JPG 실제 바이트 기준·소수 두 자리·소문자 k·재실행 유지', await page.evaluate(() => {
+      const size = document.querySelector('.item-photo-size'), button = document.querySelector('#photoDelete');
+      const bytes = atob(itemById('C001').photo.split(',')[1]).length;
+      return size.textContent === (bytes / 1024).toFixed(2) + 'k' && /^\d+\.\d{2}k$/.test(size.textContent) &&
+        size.parentElement === button.parentElement && size.getBoundingClientRect().top >= button.getBoundingClientRect().bottom;
+    }));
     check('새로고침 후 사진 유지·확대창 없음', await page.evaluate(() => {
       document.querySelector('img.item-photo-image').click();
       return !document.querySelector('.modal-bg') && document.querySelector('img.item-photo-image').naturalWidth === 80;
@@ -201,7 +207,7 @@ const check = (name, value) => { assert.ok(value, name); console.log('PASS  ' + 
     check('어두운 테마도 사진 고정 크기·계획 색상 유지', await page.evaluate(() => document.querySelector('.item-photo-image').getBoundingClientRect().width === 96));
     await page.emulateMediaFeatures([{ name:'prefers-color-scheme', value:'light' }]);
     await click('#photoDelete');
-    check('삭제 버튼: photo 필드 제거·빈 사진 표시', await page.evaluate(() => !Object.hasOwn(itemById('C001'),'photo') && !!document.querySelector('.item-photo-empty')));
+    check('삭제 버튼: photo 필드 제거·빈 사진 표시·용량 숨김', await page.evaluate(() => !Object.hasOwn(itemById('C001'),'photo') && !!document.querySelector('.item-photo-empty') && !document.querySelector('.item-photo-size')));
 
     const deletion = await page.evaluate(() => {
       const c = document.createElement('canvas'); c.width = 80; c.height = 115;

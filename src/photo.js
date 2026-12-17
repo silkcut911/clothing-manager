@@ -49,7 +49,7 @@ function bindPhotoManager() {
   }));
 }
 function itemMediaHtml(it, usage) {
-  const hasPhoto = !!itemPhotoInfo(it.photo), busy = photoBusyId === it.id;
+  const photo = itemPhotoInfo(it.photo), hasPhoto = !!photo, busy = photoBusyId === it.id;
   let year = '';
   const dates = usage.map((u) => {
     const nextYear = u.date.slice(0, 4);
@@ -71,6 +71,7 @@ function itemMediaHtml(it, usage) {
         <div class="item-media-heading title" id="itemPhotoTitle">의류 사진</div>
         <button class="btn sm" id="photoChoose" ${busy ? 'disabled' : ''}>${hasPhoto ? '변경' : '등록'}</button>
         ${hasPhoto ? `<button class="btn sm danger" id="photoDelete" ${busy ? 'disabled' : ''}>삭제</button>` : ''}
+        ${hasPhoto && !busy ? `<span class="item-photo-size muted" aria-label="사진 용량">${(photo.bytes / 1024).toFixed(2)}k</span>` : ''}
         <span class="item-photo-status muted" role="status">${busy ? '사진 처리 중…' : ''}</span>
       </div>
       ${hasPhoto ? `<img class="item-photo-image" src="${esc(it.photo)}" width="96" height="138" alt="${esc(it.brand + ' ' + it.color)} 의류 사진" draggable="false">`
