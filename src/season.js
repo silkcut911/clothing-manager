@@ -83,7 +83,7 @@ function stateSeasonCaption(type, year) {
 }
 function itemStateSection(it) {
   return `<section class="card" id="itemStates"><div class="row"><b class="grow">시즌별 상태</b><button class="btn sm" id="stateAdd">상태 변경</button></div>
-    <p class="muted state-note">비활성 처리한 시즌까지 표시하고 다음 시즌부터 숨깁니다. 지난 시즌도 수정할 수 있습니다.</p>
+    <p class="muted state-note">비활성 처리한 시즌까지 표시하고 다음 시즌부터 숨깁니다. 비활성 저장 시 사진은 삭제됩니다. 지난 시즌도 수정할 수 있습니다.</p>
     ${it.stateHistory.length ? it.stateHistory.map((e, n) => `<div class="list-date"><span class="grow">${esc(stateSeasonCaption(it.type, e.season))}</span><span>${e.status === 'active' ? '활성' : '비활성'}</span><button class="btn sm" data-state-edit="${n}">수정</button></div>`).join('') : '<div class="muted">활성 · 상태 변경 이력 없음</div>'}</section>`;
 }
 function bindItemStateSection(it) {
@@ -93,8 +93,8 @@ function bindItemStateSection(it) {
   });
 }
 // 바뀐 시즌 이후 최종본의 상태만 갱신한다. 목표와 착용 기록은 건드리지 않는다.
-function saveItemStateHistory(it, history, affectedYear) {
-  const finals = loadSnaps();
+function saveItemStateHistory(it, history, affectedYear, deletePhoto = false) {
+  const previousFinals = loadSnaps(), finals = JSON.parse(JSON.stringify(previousFinals));
   for (const f of finals.filter((f) => f.type === it.type)) {
     const s = f.data.seasons.find((s) => s.id === f.seasonId);
     const year = s ? seasonYear(s) : Number((f.seasonStart || '').slice(0, 4));
@@ -102,8 +102,21 @@ function saveItemStateHistory(it, history, affectedYear) {
     if (old && (affectedYear == null || year >= affectedYear)) old.stateHistory = history.map((e) => ({ ...e }));
   }
   if (!saveSnaps(finals)) return false;
+  const previousHistory = it.stateHistory, photo = it.photo, hadPhoto = Object.hasOwn(it, 'photo'), meta = { ...db.meta };
+  // 재활성 이력을 지워 현재 상태가 비활성으로 바뀌는 경우도 포함한다.
+  deletePhoto ||= itemStateInfo(db, it).active && !itemStateInfo(db, { ...it, stateHistory: history }).active;
   it.stateHistory = history.map((e) => ({ ...e }));
-  save(); return true;
+  if (deletePhoto) delete it.photo;
+  if (save()) {
+    if (deletePhoto) invalidateItemPhoto(it.id);
+    return true;
+  }
+  it.stateHistory = previousHistory;
+  if (hadPhoto) it.photo = photo; else delete it.photo;
+  Object.assign(db.meta, meta);
+  saveSnaps(previousFinals);
+  alert('저장 공간이 부족해 상태를 저장하지 못했습니다. 기존 상태와 사진을 유지합니다. 엑셀로 백업한 뒤 다시 시도하세요.');
+  return false;
 }
 function editItemState(id, index = null) {
   const it = itemById(id), old = index == null ? null : it.stateHistory[index];
@@ -122,6 +135,7 @@ function editItemState(id, index = null) {
       m.querySelector('#stateEffect').textContent = season == null ? '적용 시즌을 모르는 기존 상태로 보관합니다.' :
         form.elements.status.value === 'active' ? `${caption}부터 다시 표시하고 추천·목표 설정에 포함합니다.` :
           `${caption}에는 회색으로 표시하고 목표·실적을 유지합니다. 다음 ${it.type} 시즌부터 기본 목록과 추천·목표 대상에서 제외합니다.`;
+      if (form.elements.status.value === 'inactive') m.querySelector('#stateEffect').textContent += ' 저장하면 현재 의류 사진도 삭제됩니다.';
     };
     form.onchange = effect; effect();
     m.querySelector('#stateCancel').onclick = close;
@@ -137,7 +151,7 @@ function editItemState(id, index = null) {
       const next = { stateHistory: history };
       setItemState(db, next, form.elements.status.value === 'active', season);
       const affectedYear = old && (old.season == null || season == null) ? null : old ? Math.min(old.season, season) : season;
-      if (saveItemStateHistory(it, next.stateHistory, affectedYear)) { close(); render(); toast('시즌별 상태를 저장했습니다'); }
+      if (saveItemStateHistory(it, next.stateHistory, affectedYear, form.elements.status.value === 'inactive')) { close(); render(); toast('시즌별 상태를 저장했습니다'); }
     };
   });
 }
@@ -413,7 +427,7 @@ function startSeason(sid) {
   }
   const ctx = targetContext(s), { items } = ctx;
   modal(`<h2>${esc(s.name)} 시작 · 목록 정리</h2>
-    <div class="muted target-note" style="margin-bottom:8px">이 시즌에 적용되는 상태를 불러왔습니다. ‘비활성’은 이 시즌까지 표시하고 다음 시즌부터 숨깁니다. 처분예정은 활성과 별개입니다. New는 산 해와 다음 해까지만 남습니다.</div>
+    <div class="muted target-note" style="margin-bottom:8px">이 시즌에 적용되는 상태를 불러왔습니다. ‘비활성’은 이 시즌까지 표시하고 다음 시즌부터 숨기며 사진은 삭제합니다. 처분예정은 활성과 별개입니다. New는 산 해와 다음 해까지만 남습니다.</div>
     <form id="f"><div class="target-start">${targetEditorHtml(ctx, true)}</div>
     <div class="muted" style="margin-top:6px">'제외'는 목록에서 삭제합니다. 지난 시즌 기록은 최종본에 남습니다.</div>
     <div class="row" style="margin-top:12px"><span class="grow"></span><button type="button" class="btn" id="cancel">취소</button><button class="btn pri">${esc(s.name)} 시작</button></div></form>`, (m, close) => {
@@ -427,11 +441,13 @@ function startSeason(sid) {
       const v = Object.fromEntries(new FormData(f));
       const del = items.filter((it) => v['act_' + it.id] === 'del');
       if (del.length && !confirm(`${del.length}벌을 목록에서 제외(삭제)합니다. 계속할까요?`)) return;
+      const previousDb = JSON.stringify(db);
       for (const it of items) {
         const a = v['act_' + it.id];
         it.tg = targets[it.id];
         if (a !== 'del' && (a === 'keep') !== itemStateInfo(db, it, seasonYear(s)).active)
           setItemState(db, it, a === 'keep', seasonYear(s));
+        if (a === 'off') delete it.photo;
       }
       // New는 산 해와 다음 해까지 (예: SS 2027 시작 → 26·27년 산만 New 유지)
       const sy = Number(s.start.slice(2, 4));
@@ -444,7 +460,13 @@ function startSeason(sid) {
       db.currentSeason[type] = s.id;
       s.originalTargets = Object.fromEntries(db.items.filter((it) => it.type === type).map((it) => [it.id, it.tg]));
       s.targetOrigin = '시즌 시작';
-      save(); close();
+      if (!save()) {
+        db = JSON.parse(previousDb); normalizeItemStates(db); close(); render();
+        alert('저장 공간이 부족해 시즌을 시작하지 못했습니다. 기존 시즌과 의류 사진을 유지합니다. 엑셀로 백업한 뒤 다시 시도하세요.');
+        return;
+      }
+      items.filter((it) => v['act_' + it.id] === 'off').forEach((it) => invalidateItemPhoto(it.id));
+      close();
       toast(`${s.name} 시작`);
       go('#/');
     };

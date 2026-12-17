@@ -35,6 +35,7 @@ jobs:
           node tools/smoke-test.js
           node tools/target-test.js
           node tools/state-test.js
+          node tools/photo-test.js
         env:
           CHROME_PATH: /usr/bin/google-chrome
       - uses: actions/configure-pages@v5

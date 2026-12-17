@@ -91,6 +91,39 @@ nav.bottom a.on { color: var(--accent); font-weight: 700; }
 .fab { position: fixed; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 9; border-radius: 999px; padding: 12px 18px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .list-date { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .list-date:last-child { border-bottom: 0; }
+/* 의류 상세: 사진 높이 안에 제목·버튼을 넣어 카드 높이를 줄인다. */
+.item-media { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr); align-items: start; }
+.item-usage { min-width: 0; padding-right: 8px; }
+.item-media-heading { font-size: 13px; height: 24px; margin-bottom: 4px; white-space: nowrap; }
+.item-usage-list { height: 78px; overflow-y: auto; overscroll-behavior: contain; font-size: 11px; }
+.item-use-date { display: flex; justify-content: space-between; align-items: center; gap: 1px; width: 100%; min-height: 26px; padding: 3px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; font-size: 10.5px; white-space: nowrap; }
+.item-use-date.is-planned { color: var(--plan); }
+.item-use-date > span:last-child { font-size: 17px; line-height: 1; }
+.item-use-year { font-size: 10px; color: var(--sub); padding-top: 2px; }
+.item-usage .item-usage-add { margin-top: 5px; min-height: 27px; font-size: 10.5px; padding: 3px 7px; }
+.item-photo { min-width: 0; padding-left: 10px; border-left: 1px solid var(--line); display: flex; gap: 9px; align-items: flex-start; }
+.item-photo-controls { flex: 1; min-width: 0; }
+.item-photo-controls .item-media-heading { margin-bottom: 10px; }
+.item-photo-controls .btn { display: block; width: 100%; min-height: 28px; padding: 5px 3px; font-size: 11px; margin-bottom: 8px; }
+.item-photo-controls .btn:disabled { opacity: .55; }
+.item-photo-status { display: block; font-size: 11px; overflow-wrap: anywhere; }
+.item-photo-image { display: block; width: 96px; height: 138px; flex: 0 0 96px; border-radius: 4px; object-fit: fill; }
+.item-photo-empty { background: var(--soft); color: var(--sub); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 12px; }
+.item-photo-empty > span { font-size: 30px; }
+.item-usage-actions { display: grid; gap: 10px; margin-top: 14px; }
+.item-usage-memo { white-space: pre-wrap; overflow-wrap: anywhere; }
+.photo-manage-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.photo-manage-row:last-child { border-bottom: 0; }
+.photo-manage-row .grow { overflow-wrap: anywhere; }
+.photo-manage-row .btn { margin-top: 12px; min-height: 40px; }
+.photo-manage-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.photo-manage-actions .btn { margin-top: 0; }
+.photo-select { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; cursor: pointer; }
+.photo-select input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+#deleteSelectedPhotos { min-height: 40px; }
+#deleteSelectedPhotos:disabled { opacity: .5; cursor: default; }
+#photoManager summary { cursor: pointer; font-weight: 700; }
+#photoManager p, #photoManagerList { font-size: 13px; }
 .kv { display: grid; grid-template-columns: 76px 1fr; gap: 4px 10px; font-size: 14px; }
 .kv dt { color: var(--sub); } .kv dd { margin: 0; }
 /* 의류 상세 정보: 한 줄에 2개씩 (메모는 한 줄 전체) */
@@ -277,6 +310,8 @@ details.terms summary { cursor: pointer; padding: 4px 0; }
 <main id="app"></main>
 <nav class="bottom" id="nav"></nav>
 <input type="file" id="fileIn" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+<input type="file" id="photoCameraIn" accept="image/*" capture="environment" hidden>
+<input type="file" id="photoGalleryIn" accept="image/*" hidden>
 <!--XLSX-->
 <!--CORE-->
 <!--SEED-->

@@ -31,6 +31,7 @@ clothing-manager/
                  시즌 상태, 엑셀 입출력(dbToWorkbook/workbookToDb). node에서도 require 가능
   src/seed.js    출력물에서 옮긴 초기 데이터 + buildSeedDB()(FW), addSeedSS()(SS 2026 종료·SS 2027 준비중, main.js가 한 번 덧붙임)
   src/app.js     화면(라우터, 홈/그룹/의류/날짜/달력/설정), 저장(load/save)
+  src/photo.js   의류 사진 선택·방향 반영·중앙 자르기·JPG 축소, 상세의 사진/사용일 카드
   src/season.js  시즌 만들기·종료·시작, 시즌 최종본(syncFinal), 5년 보관(pruneOld), 지난 시즌 보기, 작년 오늘, 이전본(되돌리기)
   src/main.js    시작 코드(불러오기 → 마이그레이션 → 저장 → 첫 화면)
   vendor/xlsx.full.min.js  SheetJS 0.18.5 (오프라인용으로 HTML에 넣음)
@@ -43,7 +44,7 @@ clothing-manager/
 - 빌드: `node build.js`. 앱은 **HTML 하나**(`dist/clothes.html` = `docs/index.html`, docs 쪽만 manifest 링크 추가)입니다. 고친 뒤 빌드 → 테스트 → `src/` 등을 커밋하고 push하면 Actions가 배포해 폰에 반영됩니다(push는 사용자 확인 후). push 후 Actions 결과가 성공인지 확인한다.
 - https로 열 때만: 서비스워커 등록·저장공간 보존 요청(main.js).
 - **엑셀 공유 버튼(Web Share API)은 넣지 않는다.** 안드로이드 크롬은 .xlsx 공유를 막아 `navigator.share`가 'Permission denied'로 실패한다(canShare는 true를 돌려줘서 속음, 2026-11-05 실제 폰 확인). 대신 다운로드 후 '내 파일'에서 공유하라고 안내한다.
-- app.js, season.js, main.js는 **하나의 `<script>`로 이어 붙습니다**(build.js). 그래서 시작 코드는 반드시 main.js에 두세요. app.js 끝에 두면 season.js의 const보다 먼저 실행되어 오류가 납니다.
+- app.js, photo.js, season.js, main.js는 **하나의 `<script>`로 이어 붙습니다**(build.js). 그래서 시작 코드는 반드시 main.js에 두세요. app.js 끝에 두면 season.js의 const보다 먼저 실행되어 오류가 납니다.
 - **외부 라이브러리나 CDN을 쓰지 않습니다.** 오프라인 단일 파일이 원칙입니다.
 
 ## 3. 데이터 구조
@@ -68,7 +69,7 @@ db 구조:
   terms: { brand:[], hood:[], length:[], fit:[], pad:[], pocket:[], material:[], kind:[] }, // 선택 상자 값 목록
   dailyChecks: { start: 'YYYY-MM-DD', none: ['YYYY-MM-DD'] }, // FW/SS 공통 착용 확인 시작일과 착용 의류 없음 확인 날짜
   items: [{ id:'C001', type, groupId, order, stateHistory: [{ season: 2026 /* 집계 연도 또는 null(미지정) */, status: 'active'|'inactive' }], tg, nx: ''|'New'|'Ex', yr /* 2자리 숫자 */,
-            brand, color, hood, length, fit, pad, pocket, material, kind, memo }],
+            brand, color, hood, length, fit, pad, pocket, material, kind, memo, photo /* 선택적인 JPG Data URL, 사진 없으면 필드 없음 */ }],
   usage: [{ id:'U0001', date:'YYYY-MM-DD', itemId, seasonId, planned: bool, memo }],
   meta: { lastBackup, updated, editDay /* 마지막으로 고친 날 */, lastExportName /* 마지막 최신본 파일 이름 */, fix1005, ss2026 /* SS 추가 완료 */, vestLength /* Vest 선택지 추가 완료 */ }
 }
@@ -198,6 +199,13 @@ db 구조:
 - 홈 전체 표는 Color → Dates → Model 순서다. Dates는 `manageDates`, 나머지 칸은 의류 상세로 이동한다. 엑셀의 열 순서는 유지한다.
 - Model은 자유 입력이며 표기 통일·속성 값 목록 관리 대상이 아니다. `moveModels`가 Viewforth·Powell·Pea Coat·Packable·Waist Tied를 Hood에서 Model로 옮긴다. 기존 Model이 있으면 유지하고 High Neck·Suit는 Hood에 둔다. 시작·엑셀 불러오기·초기 엑셀 빌드에서 적용한다.
 - 상세 정보는 `dl.kv.kv2`의 한 줄 두 항목, 메모만 전체 폭이다. 속성 수정은 ‘수정’, 상태 이력은 ‘시즌별 상태’에서 관리한다.
+- 의류 상세의 사진·사용일 카드는 왼쪽 사용일 1/3, 오른쪽 사진 2/3이다. 사진 제목 아래 등록/변경·삭제 버튼, 그 옆 사진을 둔다. 사진은 96×138px 고정, 확대·축소 동작 없이 표시한다. 기본 카드 높이는 164px이며 사용일 목록만 내부 스크롤한다.
+- 의류별 사진 한 장을 `item.photo` JPG Data URL로 기존 localStorage에 저장한다. 원본은 저장하지 않는다. Chrome 이미지 디코더의 EXIF 회전·반전을 한 번만 반영한 뒤 중앙을 80:115로 잘라 80×115px로 축소하고 JPG 품질 0.2로 인코딩한다. 투명 배경은 흰색이다. JPG 자체 2,048바이트를 넘으면 저장을 거부하며 크기·품질을 몰래 낮추지 않는다. 큰 원본 크기의 canvas나 원본 Base64를 만들지 않는다.
+- 촬영(`capture="environment"`)과 갤러리(캡처 속성 없음)를 분리한다. 취소·해독 실패·용량 초과·자동저장 실패 시 기존 사진을 보존한다. 처리 중 중복 입력을 막고, 다른 화면·데이터로 이동한 뒤에는 뒤늦게 저장하지 않는다. 삭제 시 해당 의류의 `photo` 필드를 제거한다.
+- 사진이 없는 기존 의류에는 빈 필드를 추가하지 않으므로 기존 데이터 변환이 필요 없다. 엑셀 `의류사진` 시트(의류ID/사진)로 백업·복원하고 구형 시트 없는 백업은 사진 없이 불러온다. 사진 문자열·JPG 크기·해상도를 검사한다. 이전본·동종 시즌 최종본의 사진은 저장 당시 값을 보존한다.
+- 시즌별 상태에서 비활성을 저장하거나 재활성 이력 삭제로 현재 비활성이 되면 현재본의 해당 의류 `photo`를 삭제한다. 시즌 시작 목록 정리의 비활성 선택도 사진을 삭제한다. 기존 비활성 사진은 시작 시 일괄 삭제하지 않는다. 재활성 시 사진을 자동 복원하지 않는다. 최종본·이전본 사진은 보관 당시 값을 유지하고, 저장 실패 시 현재 상태·사진을 복원한다. 처리 중인 사진이 뒤늦게 되살아나지 않도록 사진 변경 세대를 검사한다.
+- 설정의 `의류 사진 → 의류사진 삭제 (N벌)`를 펼치면 FW·SS 전체의 사진이 있는 의류만 표시한다. 사진은 96×138px 고정이며 브랜드·색상·그룹·종류와 개별 사진 삭제 버튼을 둔다. 각 의류의 선택 체크박스는 기본 미선택이고 `선택한 사진 삭제 (N장)`는 선택이 없으면 비활성이다. 선택한 의류 이름·건수를 확인한 뒤 그 사진 필드만 한 번에 제거한다. 미선택 사진·의류·사용기록을 보존하며 저장 실패 시 선택한 사진도 모두 복원한다. 삭제 후 목록·건수를 즉시 갱신하고 펼침과 스크롤을 유지하며 마지막 삭제 후 빈 목록을 안내한다.
+- 사용일은 월/일·요일과 `⋯`로 표시한다. 다른 연도는 연도 구분을 넣고, 예정은 빨강·지난 예정은 `!`, 메모는 `·`로 표시한다. 날짜 전체를 누르면 전체 날짜·시즌·메모와 기존 날짜 변경/계획 확정·변경/메모/삭제 기능을 여는 메뉴다. 날짜기록·홈·표의 기존 동작은 유지한다.
 - 그룹명 원본은 Extra Heavy Weight, Heavy Weight, Mid Weight, Waterproof/Quilted/Light Weight, Suit/Coat, Trench Coat(SS: Summer, Spring, Jacket)를 유지한다. `normalizeGroups`는 기존 이름이 정확히 일치할 때만 정리한다. 홈 상단 5자 표시는 저장값 변경과 별개다.
 
 ### 6.4 옷 모양과 Vest
@@ -260,6 +268,7 @@ node build.js
 node tools/smoke-test.js     # 전체 화면·384/360px·실제 입력 흐름
 node tools/target-test.js    # 목표 설정·복원·엑셀
 node tools/state-test.js     # 상태 이력·소급·재활성·엑셀
+node tools/photo-test.js     # 사진 선택·EXIF 8방향·중앙 자르기·2KB 제한·복원·사용일 메뉴
 # puppeteer-core와 Chrome 필요 (각 파일 첫 부분 참고)
 ```
 - smoke-test는 다음을 확인합니다.

@@ -12,7 +12,7 @@ const html = read('src/app.html')
   .replace('<!--XLSX-->', () => script(read('vendor/xlsx.full.min.js')))
   .replace('<!--CORE-->', () => script(read('src/core.js')))
   .replace('<!--SEED-->', () => script(read('src/seed.js')))
-  .replace('<!--APP-->', () => script(['src/app.js', 'src/season.js', 'src/main.js'].map(read).join('\n')));
+  .replace('<!--APP-->', () => script(['src/app.js', 'src/photo.js', 'src/season.js', 'src/main.js'].map(read).join('\n')));
 
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, 'dist/clothes.html'), html);

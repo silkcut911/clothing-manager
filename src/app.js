@@ -27,9 +27,9 @@ function save() {
   keepPrevVersion(lastSavedJson);
   db.meta.updated = new Date().toISOString();
   sortColors(db.colors);
-  lastSavedJson = JSON.stringify(db);
-  try { localStorage.setItem(STORE_KEY, lastSavedJson); storageOK = true; }
-  catch (e) { storageOK = false; }
+  const json = JSON.stringify(db);
+  try { localStorage.setItem(STORE_KEY, json); lastSavedJson = json; storageOK = true; return true; }
+  catch (e) { storageOK = false; return false; }
 }
 function checkStorage() {
   try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); } catch (e) { storageOK = false; }
@@ -708,8 +708,6 @@ function viewItem(id) {
   const g = groupById(it.groupId);
   const s = itemStats(db, it);
   const all = db.usage.filter((u) => u.itemId === id).sort((a, b) => b.date.localeCompare(a.date));
-  const sid = db.currentSeason[it.type];
-  const seasonName = (sid2) => (db.seasons.find((x) => x.id === sid2) || {}).name || sid2;
   setTop({ title: `${it.brand} ${it.color}`, back: true });
   setNav('home');
   const f = (k, v) => (v !== '' && v != null ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
@@ -724,13 +722,7 @@ function viewItem(id) {
       </div>
       ${s.achieved ? '<div style="margin-top:8px"><span class="badge b-ok" style="margin:0">목표 달성</span></div>' : ''}
     </div>
-    <div class="card">
-      <div class="row" style="margin-bottom:6px"><div class="title grow">사용일 기록</div><button class="btn sm pri" id="addBtn">+ 사용일 추가</button></div>
-      ${all.length ? all.map((u) => `<div class="list-date">
-          <span class="grow">${u.date} (${weekday(u.date)}) ${u.planned ? '<span class="badge b-plan">예정</span>' : ''}${u.seasonId !== sid ? `<span class="muted"> · ${u.seasonId ? esc(seasonName(u.seasonId)) : '시즌 없음'}</span>` : ''}${u.memo ? `<div class="muted">${esc(u.memo)}</div>` : ''}</span>
-          ${u.planned ? `<button class="btn sm pri" data-pu="${u.id}">확정·변경</button>` : `<button class="btn sm" data-redate="${u.id}">날짜</button>`}<button class="btn sm" data-memo="${u.id}">메모</button>
-          <button class="btn sm danger" data-del="${u.id}">삭제</button></div>`).join('') : '<div class="muted">기록 없음</div>'}
-    </div>
+    ${itemMediaHtml(it, all)}
     ${pastSeasonsHtml(it)}
     ${itemStateSection(it)}
     <div class="card">
@@ -742,19 +734,9 @@ function viewItem(id) {
       </dl>
     </div>`;
   $app.innerHTML = h;
-  document.getElementById('addBtn').onclick = () => askUsage(id);
+  bindItemMedia(it);
   document.getElementById('editBtn').onclick = () => editItem(id);
   bindItemStateSection(it);
-  $app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {
-    const u = db.usage.find((x) => x.id === b.dataset.del);
-    if (confirm(`${u.date} 기록을 삭제할까요?`)) { removeUsage(u.id); render(); }
-  }));
-  $app.querySelectorAll('[data-memo]').forEach((b) => (b.onclick = () => {
-    const u = db.usage.find((x) => x.id === b.dataset.memo);
-    const m = prompt('메모 (행사, 날씨 등)', u.memo || '');
-    if (m !== null) { u.memo = m.trim(); syncFinal(u); save(); render(); }
-  }));
-  $app.querySelectorAll('[data-redate]').forEach((b) => (b.onclick = () => redateUsage(b.dataset.redate)));
 }
 
 // 실제 기록의 날짜 바꾸기 (지난 시즌 기록도 가능, 시즌은 새 날짜로 다시 정함). 오늘까지만
@@ -1189,7 +1171,7 @@ function viewSettings() {
       <div class="muted" style="margin-top:8px">마지막 최신본: ${db.meta.lastExportName ? `<b>${esc(db.meta.lastExportName)}</b>` : '없음'}</div>
       <div class="muted" style="margin-top:4px">마지막 백업: ${db.meta.lastBackup ? db.meta.lastBackup.slice(0, 16).replace('T', ' ') : '없음'} · 자동저장: ${storageOK ? '사용 중' : '<b style="color:var(--bad)">불가 — 엑셀 저장 필수</b>'}</div>
       <div class="muted" style="margin-top:4px">구글드라이브·카톡으로 보내기: 엑셀로 저장 후 <b>내 파일 → 다운로드</b>에서 파일을 길게 눌러 <b>공유</b></div>
-    </div><div class="section-t">착용 확인</div><div class="card"><div class="row"><span class="grow">확인 시작일: ${db.dailyChecks.start}</span><button class="btn sm" id="wearStartEdit">변경</button></div><a class="btn block" href="#/checks" style="margin-top:8px">미확인 날짜 보기 (${missingWearDays(db).length}일)</a></div>` + versionSectionHtml() + seasonSectionHtml(type);
+    </div>` + photoManagerHtml() + `<div class="section-t">착용 확인</div><div class="card"><div class="row"><span class="grow">확인 시작일: ${db.dailyChecks.start}</span><button class="btn sm" id="wearStartEdit">변경</button></div><a class="btn block" href="#/checks" style="margin-top:8px">미확인 날짜 보기 (${missingWearDays(db).length}일)</a></div>` + versionSectionHtml() + seasonSectionHtml(type);
   h += `<div class="section-t">${type} 그룹</div><div class="card">` +
     groups.map((g, i) => `<div class="list-date"><span class="grow"><b>${esc(g.name)}</b> <span class="muted">${tempLabel(g)} · ${groupItems(g.id).length}벌</span></span>
       <button class="btn sm" data-gm="${g.id}" data-d="-1" ${i === 0 ? 'disabled' : ''}>↑</button>
@@ -1224,6 +1206,7 @@ function viewSettings() {
   document.getElementById('exp').onclick = exportXlsx;
   document.getElementById('imp').onclick = importXlsx;
   document.getElementById('wearStartEdit').onclick = editWearCheckStart;
+  bindPhotoManager();
   bindSeasonSection(type);
   bindVersionSection();
   $app.querySelectorAll('[data-gm]').forEach((b) => (b.onclick = () => {

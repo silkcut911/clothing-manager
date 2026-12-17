@@ -9,6 +9,28 @@ const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); r
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const weekday = (s) => WEEK[parseYmd(s).getDay()];
 
+// 의류 사진은 원본 없이 작은 JPG만 보관한다. 브라우저·엑셀에서 같은 제한을 사용.
+const ITEM_PHOTO = { width: 80, height: 115, quality: 0.2, maxBytes: 2048 };
+function itemPhotoInfo(data) {
+  if (typeof data !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > 2755) return null;
+  try {
+    const raw = atob(data.slice(23)), byte = (n) => raw.charCodeAt(n), word = (n) => byte(n) * 256 + byte(n + 1);
+    if (raw.length > ITEM_PHOTO.maxBytes || word(0) !== 0xffd8 || word(raw.length - 2) !== 0xffd9) return null;
+    for (let p = 2; p + 8 < raw.length;) {
+      if (byte(p++) !== 0xff) return null;
+      while (byte(p) === 0xff) p++;
+      const marker = byte(p++), size = word(p);
+      if (size < 2 || p + size > raw.length || marker === 0xda) return null;
+      if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+        const height = word(p + 3), width = word(p + 5);
+        return width === ITEM_PHOTO.width && height === ITEM_PHOTO.height ? { width, height, bytes: raw.length } : null;
+      }
+      p += size;
+    }
+  } catch (e) { /* 읽을 수 없는 사진은 사용하지 않는다. */ }
+  return null;
+}
+
 // 날짜별 착용 확인은 FW/SS 공통. 예전 데이터에는 도입일을 한 번만 설정한다.
 const validDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s;
 function normalizeDailyChecks(db, today = todayStr()) {
@@ -350,6 +372,7 @@ function dbToWorkbook(XLSX, db, kind = '') { // kind: 최신본 / 시즌최종�
   add('시즌', seasons, ['ID', '구분', '이름', '시작일', '종료일', '현재', '상태'], [8, 5, 12, 11, 11, 5, 7]);
   add('의류상태', db.items.flatMap((it) => it.stateHistory.map((e) => ({ '의류ID': it.id,
     '적용시즌': e.season ?? '미지정', '상태': e.status === 'active' ? '활성' : '비활성' }))), ['의류ID', '적용시즌', '상태'], [10, 12, 10]);
+  add('의류사진', sorted.filter((it) => it.photo).map((it) => ({ '의류ID': it.id, '사진': it.photo })), ['의류ID', '사진'], [10, 24]);
   add('시즌목표', db.seasons.flatMap((s) => Object.entries(s.originalTargets || {}).map(([id, tg]) =>
     ({ '시즌ID': s.id, '의류ID': id, '원래목표': tg, '기준': s.targetOrigin || '시즌 시작' }))),
     ['시즌ID', '의류ID', '원래목표', '기준'], [14, 10, 10, 14]);
@@ -411,6 +434,16 @@ function workbookToDb(XLSX, wb) {
     it.type = it.type || 'FW';
     return it;
   }).filter((i) => i.id);
+  // 사진 시트 없는 예전 백업은 사진 필드 없이 그대로 불러온다.
+  if (wb.Sheets['의류사진']) {
+    const byId = new Map(items.map((it) => [it.id, it]));
+    for (const r of rows('의류사진')) {
+      const it = byId.get(str(r['의류ID'])), photo = str(r['사진']);
+      if (!it || !photo) continue;
+      if (it.photo || !itemPhotoInfo(photo)) throw new Error(`의류사진 시트의 ${it.id} 사진을 확인하세요. (80×115px JPG, 2KB 이하)`);
+      it.photo = photo;
+    }
+  }
   if (wb.Sheets['의류상태']) {
     for (const it of items) { it.stateHistory = []; delete it.active; }
     for (const r of rows('의류상태')) {
