@@ -817,7 +817,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     }));
     db.viewType = 'FW'; db.homeMode = 'group'; homeSearch.active = false; groupFilter.showOff = false;
     db.usage = [];
-    [0, 1, 3, 0, 1, 0, 3, 1].forEach((count, n) => {
+    [0, 1, 3, 0, 1, 0, 4, 1].forEach((count, n) => {
       for (let i = 0; i < count; i++) db.usage.push({ id: 'DISPLAY-USE-' + n + '-' + i, itemId: 'DISPLAY' + n,
         date: addDays(todayStr(), -i - 1), seasonId: db.currentSeason.FW, planned: false });
     });
@@ -827,13 +827,15 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await page.goto(URL + '#/'); await wait(100);
-  check('홈 브랜드: 0회/미달/달성, 계획·과거 제외, 목표 0회는 미달', await page.evaluate(gid => {
+  check('홈 브랜드: 0회/미달/달성/초과, 계획·과거 제외, 목표 0회는 미달', await page.evaluate(gid => {
     const brands = [...document.querySelector('[data-g="' + gid + '"] .home-garments').querySelectorAll('.home-garment-brand')];
-    const expected = ['unworn', 'partial', 'achieved', 'unworn', 'partial', 'unworn', 'achieved', 'partial'];
+    const expected = ['unworn', 'partial', 'achieved', 'unworn', 'partial', 'unworn', 'exceeded', 'partial'];
     return brands.length === 8 && brands.every((el, n) => el.classList.contains('is-' + expected[n])) &&
       getComputedStyle(brands[0]).fontWeight === '700' && getComputedStyle(brands[1]).fontWeight === '700' &&
       getComputedStyle(brands[1]).color === 'rgb(0, 0, 0)' && getComputedStyle(brands[1]).backgroundColor === 'rgb(199, 211, 245)' &&
-      getComputedStyle(brands[2]).backgroundColor === 'rgb(29, 78, 216)' && getComputedStyle(brands[2]).color === 'rgb(255, 255, 255)';
+      getComputedStyle(brands[2]).backgroundColor === 'rgb(29, 78, 216)' && getComputedStyle(brands[2]).color === 'rgb(255, 255, 255)' &&
+      getComputedStyle(brands[6]).backgroundColor === 'rgb(11, 18, 40)' && getComputedStyle(brands[6]).color === 'rgb(255, 255, 255)' &&
+      brands[6].parentElement.title.includes('4/3회 · 목표 초과');
   }, stripFixture.group));
   await (await page.$('[data-g="' + stripFixture.group + '"]')).screenshot({ path: path.resolve(__dirname, '../dist/home-brand-status-384.png') });
   const homeStrip = await page.$eval('[data-g="' + stripFixture.group + '"] .home-garments', el => el.innerHTML);
@@ -844,7 +846,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     return getComputedStyle(count).backgroundColor === getComputedStyle(brand).backgroundColor &&
       getComputedStyle(count.querySelector('.muted')).color === 'rgb(255, 255, 255)';
   }));
-  check('그룹 상세 횟수: 0회/미달/달성 모두 상단 브랜드와 색상 일치', await page.evaluate(() =>
+  check('그룹 상세 횟수: 0회/미달/달성/초과 모두 상단 브랜드와 색상 일치', await page.evaluate(() =>
     ['DISPLAY0', 'DISPLAY1', 'DISPLAY2', 'DISPLAY3', 'DISPLAY4', 'DISPLAY5', 'DISPLAY6', 'DISPLAY7'].every(id => {
       const brand = document.querySelector('#groupSummary [data-garment="' + id + '"] .home-garment-brand');
       const count = document.querySelector('tr[data-i="' + id + '"] .cnt');
@@ -852,6 +854,10 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
         getComputedStyle(brand).color === getComputedStyle(count).color &&
         getComputedStyle(count).color === getComputedStyle(count.querySelector('.muted')).color;
     })));
+  check('그룹 목표 초과 횟수: 4/3회·목표 초과 안내', await page.evaluate(() => {
+    const count = document.querySelector('tr[data-i="DISPLAY6"] .cnt');
+    return count.classList.contains('is-exceeded') && count.textContent === '4/3' && count.title === '목표 초과';
+  }));
   for (const width of [384, 360]) {
     await page.setViewport({ width, height: 740, deviceScaleFactor: 2, isMobile: true });
     check(width + 'px 그룹 상단 한 줄 7개·브랜드 5자·가로 넘침 없음', await page.evaluate(() => {
@@ -870,6 +876,12 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   check('어두운 테마의 0회 횟수도 상단과 같은 색', await page.evaluate(() =>
     getComputedStyle(document.querySelector('.ctbl .cnt.is-unworn')).color ===
     getComputedStyle(document.querySelector('#groupSummary .is-unworn')).color));
+  check('어두운 테마도 초과 브랜드·횟수·분모의 진한 남색과 흰 글자 유지', await page.evaluate(() =>
+    ['#groupSummary .is-exceeded', '.ctbl .cnt.is-exceeded'].every(selector => {
+      const el = document.querySelector(selector), style = getComputedStyle(el);
+      return style.backgroundColor === 'rgb(11, 18, 40)' && style.color === 'rgb(255, 255, 255)' &&
+        (!el.querySelector('.muted') || getComputedStyle(el.querySelector('.muted')).color === 'rgb(255, 255, 255)');
+    })));
   await page.evaluate(original => { db = JSON.parse(original); save(); render(); }, stripFixture.original);
 
   check('전체 과정 오류 없음', errors.length === 0, errors.join(' | '));

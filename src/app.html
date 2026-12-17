@@ -11,6 +11,7 @@
   --accent: #1c2a4a; --accent-text: #ffffff; --good: #15803d; --bad: #b91c1c; --warn: #b45309;
   --plan: #dc2626; --chip-off: #3a3a3a; --soft: #eef1f6;
   --achieved-bg: #1d4ed8;
+  --exceeded-bg: #0b1228;
   --partial-bg: #c7d3f5; /* 달성 파랑 25% + 흰색 75% */
   --unworn-text: #000;
 }
@@ -159,6 +160,7 @@ nav.bottom a.on { color: var(--accent); font-weight: 700; }
 .home-garment-brand.is-unworn { color: var(--unworn-text); font-weight: 700; }
 .home-garment-brand.is-partial { color: #000; background: var(--partial-bg); border-radius: 3px; padding: 1px 2px; font-weight: 700; }
 .home-garment-brand.is-achieved { color: #fff; background: var(--achieved-bg); border-radius: 3px; padding: 1px 2px; font-weight: 400; }
+.home-garment-brand.is-exceeded { color: #fff; background: var(--exceeded-bg); border-radius: 3px; padding: 1px 2px; font-weight: 400; }
 .chipw { display: inline-flex; flex: none; }
 .chip.xs { align-items: flex-start; padding-top: 9px; font-size: 8px; }
 .ctbl .dts { color: var(--sub); font-size: 11px; letter-spacing: -.2px; }
@@ -189,6 +191,7 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 11.5px; line-hei
 .ctbl .rtw { display: flex; align-items: center; justify-content: flex-end; gap: 3px; }
 .ctbl .cnt.ach { background: var(--achieved-bg); color: #fff; border-radius: 4px; }
 .ctbl .cnt.ach .muted { color: #fff; }
+.ctbl .cnt.is-exceeded { background: var(--exceeded-bg); }
 .ctbl .cnt.is-unworn, .ctbl .cnt.is-unworn .muted { color: var(--unworn-text); font-weight: 700; }
 .ctbl .cnt.is-partial { color: #000; background: var(--partial-bg); border-radius: 4px; font-weight: 700; }
 .ctbl .cnt.is-partial .muted { color: inherit; font-weight: inherit; }
