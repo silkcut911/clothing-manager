@@ -942,32 +942,41 @@ function saveDayRecommendationOptions() {
   try { localStorage.setItem(DAY_RECOMMENDATION_KEY, JSON.stringify(dayRecommendationOptions)); }
   catch (e) { toast('추천 설정을 저장하지 못했습니다.'); }
 }
-// 당일 착용을 우선 기준으로 삼고 등록·예정·목표 달성 의류를 제외한다.
+// 날짜가 가까운 같은 시즌 기록부터 순회하고, 4벌이 안 차면 첫 기준의 인접 그룹으로 보충한다.
 function dayRecommendations(date) {
-  const anchors = (day, planned) => [...new Set(db.usage
-    .filter((u) => u.date === day && !!u.planned === planned).map((u) => u.itemId))]
-    .map(itemById).filter(Boolean);
-  const previous = anchors(addDays(date, -1), false), next = anchors(addDays(date, 1), true);
-  const current = [...new Set(db.usage.filter((u) => u.date === date).map((u) => u.itemId))].map(itemById).filter(Boolean);
+  const above = dayRecommendationOptions.direction === 'above';
+  const dirLabel = above ? '이전 의류' : '다음 의류';
   const excluded = new Set(db.usage.filter((u) => u.date === date || (u.planned && u.date >= date)).map((u) => u.itemId));
   const selected = [], seen = new Set();
   const add = (it, reason) => {
-    if (!itemStateInfo(db, it, windowYear(it.type, date)).active || excluded.has(it.id) || seen.has(it.id) || windowYear(it.type, date) == null) return false;
+    const wy = windowYear(it.type, date);
+    if (wy == null || !itemStateInfo(db, it, wy).active || excluded.has(it.id) || seen.has(it.id)) return false;
     if (itemStats(db, it).achieved) return false;
     seen.add(it.id); selected.push({ it, reason }); return true;
   };
-  for (const [items, reason] of (current.length ? [] : [[previous, '전일 착용'], [next, '익일 예정']])) {
-    for (const it of items) {
-      add(it, reason);
-      if (selected.length === 4) return selected;
-    }
+  const buckets = new Map();
+  for (const u of db.usage) {
+    const it = itemById(u.itemId);
+    if (!it) continue;
+    const wy = windowYear(it.type, date);
+    if (wy == null || windowYear(it.type, u.date) !== wy) continue;
+    const diff = daysBetween(date, u.date), dist = Math.abs(diff);
+    const kind = diff === 0 ? 0 : diff < 0 && !u.planned ? 1 : diff > 0 && u.planned ? 2 : -1;
+    if (kind < 0) continue;
+    const key = `${dist}:${kind}:${u.date}`;
+    let b = buckets.get(key);
+    if (!b) buckets.set(key, b = { dist, kind, day: u.date, items: [], ids: new Set() });
+    if (!b.ids.has(it.id)) { b.ids.add(it.id); b.items.push(it); }
   }
-  // 끝에 도달하면 그룹 처음으로 돌아오되, 각 후보는 한 번씩만 살핀다.
+  const ordered = [...buckets.values()].sort((a, b) => a.dist - b.dist || a.kind - b.kind);
+  if (!ordered.length) return selected;
+  const labelOf = (b) => b.kind === 0 ? '당일 착용'
+    : b.kind === 1 ? (b.dist === 1 ? '전일 착용' : `최근 착용(${md(b.day)})`)
+    : (b.dist === 1 ? '익일 예정' : `가까운 예정(${md(b.day)})`);
   const following = (items) => {
     const lists = items.map((it) => {
       const group = groupItems(it.groupId), at = group.findIndex((i) => i.id === it.id);
-      return dayRecommendationOptions.direction === 'above'
-        ? group.slice(0, at).reverse().concat(group.slice(at + 1).reverse())
+      return above ? group.slice(0, at).reverse().concat(group.slice(at + 1).reverse())
         : group.slice(at + 1).concat(group.slice(0, at));
     });
     const queue = [];
@@ -976,15 +985,32 @@ function dayRecommendations(date) {
     }
     return queue;
   };
-  const sources = current.length ? [[current, '당일 착용']] : [[previous, '전일 착용'], [next, '익일 예정']];
-  const queues = sources.map(([items]) => following(items));
-  while (selected.length < 4 && queues.some((queue) => queue.length)) {
-    for (const [i, queue] of queues.entries()) {
-      while (queue.length) {
-        const direction = dayRecommendationOptions.direction === 'above' ? '이전 의류' : '다음 의류';
-        if (add(queue.shift(), `${sources[i][1]} 그룹의 ${direction}`)) break;
+  // 1단계: 날짜 거리순으로 기준 그룹 탐색 (같은 거리면 과거 실제·미래 예정을 번갈아 뽑는다)
+  for (let i = 0; i < ordered.length && selected.length < 4;) {
+    const dist = ordered[i].dist, sameDist = [];
+    while (i < ordered.length && ordered[i].dist === dist) sameDist.push(ordered[i++]);
+    for (const b of sameDist) if (b.kind === 1) {
+      for (const it of b.items) { add(it, labelOf(b)); if (selected.length === 4) return selected; }
+    }
+    const queues = sameDist.map((b) => ({ label: labelOf(b), list: following(b.items) }));
+    while (selected.length < 4 && queues.some((q) => q.list.length)) {
+      for (const q of queues) {
+        while (q.list.length) if (add(q.list.shift(), `${q.label} 그룹의 ${dirLabel}`)) break;
+        if (selected.length === 4) return selected;
       }
-      if (selected.length === 4) break;
+    }
+  }
+  // 2단계: 4벌이 안 차면 첫 기준 그룹의 인접 그룹을 방향대로 순회해 보충한다.
+  const first = ordered[0].items[0], groups = typeGroups(first.type);
+  const at = groups.findIndex((g) => g.id === first.groupId);
+  const adj = at < 0 ? [] : above
+    ? groups.slice(0, at).reverse().concat(groups.slice(at + 1).reverse())
+    : groups.slice(at + 1).concat(groups.slice(0, at));
+  for (const g of adj) {
+    const list = above ? [...groupItems(g.id)].reverse() : groupItems(g.id);
+    for (const it of list) {
+      add(it, `인접 그룹의 ${dirLabel}`);
+      if (selected.length === 4) return selected;
     }
   }
   return selected;
