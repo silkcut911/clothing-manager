@@ -91,23 +91,39 @@ nav.bottom a.on { color: var(--accent); font-weight: 700; }
 .fab { position: fixed; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 9; border-radius: 999px; padding: 12px 18px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .list-date { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .list-date:last-child { border-bottom: 0; }
-/* 의류 상세: 사진 높이 안에 제목·버튼을 넣어 카드 높이를 줄인다. */
+/* 의류 상세: 상단 요약 카드(아이콘 54×72 유지·높이 축소)와 사용일·사진 통합 카드 */
+.item-hero { padding: 10px 12px; }
+.item-hero-title { font-size: 16px; line-height: 1.3; }
+.item-hero-sub { font-size: 12px; line-height: 1.35; margin-top: 2px; }
+.item-hero-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; margin-top: 5px; font-size: 12px; line-height: 1.3; color: var(--sub); }
+.item-hero-stats b { color: var(--text); font-size: 13px; }
+.item-hero-stats b.pl { color: var(--plan); }
 .item-media { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr); align-items: start; }
+.item-media.no-photo { display: block; }
+.item-media.no-photo .item-usage { padding-right: 0; }
+.item-usage-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.item-usage-head .item-media-heading { height: auto; margin-bottom: 0; }
+.item-usage-head .btn.sm { padding: 3px 8px; font-size: 11px; min-height: 25px; }
 .item-usage { min-width: 0; padding-right: 8px; }
 .item-media-heading { font-size: 13px; height: 24px; margin-bottom: 4px; white-space: nowrap; }
 .item-usage-list { height: 78px; overflow-y: auto; overscroll-behavior: contain; font-size: 11px; }
+.item-media.no-photo .item-usage-list { height: auto; max-height: 104px; }
 .item-use-date { display: flex; justify-content: space-between; align-items: center; gap: 1px; width: 100%; min-height: 26px; padding: 3px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; font-size: 10.5px; white-space: nowrap; }
 .item-use-date.is-planned { color: var(--plan); }
 .item-use-date > span:last-child { font-size: 17px; line-height: 1; }
 .item-use-year { font-size: 10px; color: var(--sub); padding-top: 2px; }
 .item-usage .item-usage-add { margin-top: 5px; min-height: 27px; font-size: 10.5px; padding: 3px 7px; }
 .item-photo { min-width: 0; padding-left: 10px; border-left: 1px solid var(--line); display: flex; gap: 9px; align-items: flex-start; }
-.item-photo-controls { flex: 1; min-width: 0; }
-.item-photo-controls .item-media-heading { margin-bottom: 10px; }
+.item-photo-controls { flex: 1; min-width: 0; padding-top: 2px; }
 .item-photo-controls .btn { display: block; width: 100%; min-height: 28px; padding: 5px 3px; font-size: 11px; margin-bottom: 8px; }
 .item-photo-controls .btn:disabled { opacity: .55; }
 .item-photo-size { display: block; text-align: center; font-size: 12px; margin-top: 2px; line-height: 1.5; }
 .item-photo-status { display: block; font-size: 11px; overflow-wrap: anywhere; }
+.usage-day-notice { margin-top: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--warn); background: #fef3c7; color: #78350f; font-size: 12.5px; line-height: 1.4; }
+@media (prefers-color-scheme: dark) {
+  .usage-day-notice { background: #3b2d12; color: #fde68a; }
+}
+.order-dates { font-size: 12px; margin-top: 2px; }
 .item-photo-image { display: block; width: 96px; height: 138px; flex: 0 0 96px; border-radius: 4px; object-fit: fill; }
 .item-photo-empty { background: var(--soft); color: var(--sub); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 12px; }
 .item-photo-empty > span { font-size: 30px; }
@@ -195,6 +211,7 @@ nav.bottom a.on { color: var(--accent); font-weight: 700; }
 .home-garment-brand.is-partial { color: #000; background: var(--partial-bg); border-radius: 3px; padding: 1px 2px; font-weight: 700; }
 .home-garment-brand.is-achieved { color: #fff; background: var(--achieved-bg); border-radius: 3px; padding: 1px 2px; font-weight: 400; }
 .home-garment-brand.is-exceeded { color: #fff; background: var(--exceeded-bg); border-radius: 3px; padding: 1px 2px; font-weight: 400; }
+.home-garment-brand.has-plan { text-decoration: underline; text-decoration-color: var(--plan); text-decoration-thickness: 1.5px; text-underline-offset: 1px; }
 .chipw { display: inline-flex; flex: none; }
 .chip.xs { align-items: flex-start; padding-top: 9px; font-size: 8px; }
 .ctbl .dts { color: var(--sub); font-size: 11px; letter-spacing: -.2px; }
@@ -218,7 +235,10 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 11.5px; line-hei
 .ctbl th.rt { text-align: center; }
 .ctbl td { padding: 4px 2px 0; vertical-align: top; }
 .ctbl tr.r1, .ctbl tr.r2 { cursor: pointer; }
-.ctbl tr.r2 td { padding: 0 3px 4px; font-size: 12px; color: var(--sub); border-bottom: 1px solid var(--line); }
+.ctbl tr.r2 td { padding: 1px 3px 4px; font-size: 11px; color: var(--sub); border-bottom: 1px solid var(--line); }
+.ctbl .r2-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ctbl .r2-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctbl .r2-dates { margin-left: auto; text-align: right; font-size: 10px; line-height: 1.25; }
 .ctbl td.cc { width: 18px; padding: 6px 3px 6px 4px; vertical-align: middle; border-bottom: 1px solid var(--line); }
 .ctbl td.rt { width: 62px; white-space: nowrap; text-align: right; vertical-align: middle; padding: 4px 5px 4px 2px; border-bottom: 1px solid var(--line); }
 .ctbl td.rt .wear { width: 28px; height: 26px; font-size: 16px; margin: 0 auto; }

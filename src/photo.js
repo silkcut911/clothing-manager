@@ -60,22 +60,33 @@ function itemMediaHtml(it, usage) {
       aria-label="${esc(u.date)} (${weekday(u.date)}) ${u.planned ? '착용예정' : '실제 착용'}${u.memo ? ' · 메모 있음' : ''} 메뉴">
       <span>${md(u.date)} (${weekday(u.date)})${u.planned && u.date <= todayStr() ? '!' : ''}${u.memo ? ' ·' : ''}</span><span aria-hidden="true">⋯</span></button>`;
   }).join('');
+  if (!hasPhoto) {
+    return `<div class="card item-media no-photo" id="itemMedia" aria-busy="${busy}">
+      <section class="item-usage" aria-labelledby="itemUsageTitle">
+        <div class="item-usage-head">
+          <div class="item-media-heading title grow" id="itemUsageTitle">사용일</div>
+          <span class="item-photo-status muted" role="status">${busy ? '사진 처리 중…' : ''}</span>
+          <button class="btn sm" id="photoChoose" ${busy ? 'disabled' : ''}>사진 등록</button>
+        </div>
+        <div class="item-usage-list" tabindex="0" aria-label="사용일 목록">${dates || '<div class="muted">기록 없음</div>'}</div>
+        <button class="btn sm item-usage-add" id="addBtn" aria-label="사용일 추가">+ 추가</button>
+      </section>
+    </div>`;
+  }
   return `<div class="card item-media" id="itemMedia">
     <section class="item-usage" aria-labelledby="itemUsageTitle">
       <div class="item-media-heading title" id="itemUsageTitle">사용일</div>
       <div class="item-usage-list" tabindex="0" aria-label="사용일 목록">${dates || '<div class="muted">기록 없음</div>'}</div>
       <button class="btn sm item-usage-add" id="addBtn" aria-label="사용일 추가">+ 추가</button>
     </section>
-    <section class="item-photo" aria-labelledby="itemPhotoTitle" aria-busy="${busy}">
+    <section class="item-photo" aria-label="의류 사진" aria-busy="${busy}">
       <div class="item-photo-controls">
-        <div class="item-media-heading title" id="itemPhotoTitle">의류 사진</div>
-        <button class="btn sm" id="photoChoose" ${busy ? 'disabled' : ''}>${hasPhoto ? '변경' : '등록'}</button>
-        ${hasPhoto ? `<button class="btn sm danger" id="photoDelete" ${busy ? 'disabled' : ''}>삭제</button>` : ''}
-        ${hasPhoto && !busy ? `<span class="item-photo-size muted" aria-label="사진 용량">${(photo.bytes / 1024).toFixed(2)}k</span>` : ''}
+        <button class="btn sm" id="photoChoose" ${busy ? 'disabled' : ''}>변경</button>
+        <button class="btn sm danger" id="photoDelete" ${busy ? 'disabled' : ''}>삭제</button>
+        ${!busy ? `<span class="item-photo-size muted" aria-label="사진 용량">${(photo.bytes / 1024).toFixed(2)}k</span>` : ''}
         <span class="item-photo-status muted" role="status">${busy ? '사진 처리 중…' : ''}</span>
       </div>
-      ${hasPhoto ? `<img class="item-photo-image" src="${esc(it.photo)}" width="96" height="138" alt="${esc(it.brand + ' ' + it.color)} 의류 사진" draggable="false">`
-        : '<div class="item-photo-image item-photo-empty" role="img" aria-label="등록된 의류 사진 없음"><span aria-hidden="true">▧</span>사진 없음</div>'}
+      <img class="item-photo-image" src="${esc(it.photo)}" width="96" height="138" alt="${esc(it.brand + ' ' + it.color)} 의류 사진" draggable="false">
     </section>
   </div>`;
 }

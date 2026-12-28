@@ -97,9 +97,9 @@ const specLine = (it) => [it.kind, it.hood, it.length, it.fit, it.pad, it.pocket
 // 말하듯 읽히는 한 줄 이름: "Barbour Black Hdn hd medium-length lined safary"
 // 의류 목록 표: 4칸 × 2줄(윗줄/아랫줄)로 항목마다 위치와 굵기 고정 (Brand·종류만 굵게), 빈 값도 자리 유지.
 // 칸 폭은 표가 내용에 맞춰 정하므로 단어 중간에서 줄이 바뀌지 않음
-// 윗줄(굵게): Brand · Pad · Hood · Type · Pocket / 아랫줄: 색상 · Fit · Material · 모델명 · Dates
-// (구입연도는 상세 화면에만. Length는 카드에서 숨김 — 옷 그림 모양으로 보이고, 상세·전체표·엑셀에는 있음)
-const COLS = [[['brand', 'Brand', 1], ['color', 'Color']], [['pad', 'Pad', 1], ['fit', 'Fit']], [['hood', 'Hood', 1], ['material', 'Material']], [['kind', 'Type', 1], ['model', 'Model']], [['pocket', 'Pocket'], ['dates', 'Dates']]];
+// 1줄(굵게): Brand · Pad · Hood · Type · Pocket / 2줄: 색상 · Fit · Material · 모델명 · Yr / 3줄: 우측에 작게 착용일
+// (Length는 카드에서 숨김 — 옷 그림 모양으로 보이고, 상세·전체표·엑셀에는 있음)
+const COLS = [[['brand', 'Brand', 1], ['color', 'Color']], [['pad', 'Pad', 1], ['fit', 'Fit']], [['hood', 'Hood', 1], ['material', 'Material']], [['kind', 'Type', 1], ['model', 'Model']], [['pocket', 'Pocket'], ['yr', 'Yr']]];
 // 사용일 짧게: 같은 달이면 월은 처음 한 번만 (9/16,21 · 9/30,10/1,6). 예정일은 빨간색, 누르면 예정일 창
 function shortDates(list) {
   let pm = '';
@@ -111,9 +111,9 @@ function shortDates(list) {
   }).join(',<wbr>'); // 칸이 모자랄 때만 쉼표 뒤에서 줄바꿈
 }
 const itemDates = (it, s = itemStats(db, it)) => shortDates([...s.used, ...s.planned].sort((a, b) => a.date.localeCompare(b.date)));
-const cellHtml = (it, k) => (k === 'dates' ? itemDates(it) : esc(it[k] || ''));
+const cellHtml = (it, k) => (k === 'dates' ? itemDates(it) : k === 'yr' ? esc(yr2(it.yr)) : esc(it[k] || ''));
 // 한 줄로 유지하는 항목 (Brand·색상·Pad·소재·사용일은 칸이 모자라면 줄바꿈)
-const NOWRAP = new Set(['fit', 'hood', 'length', 'kind', 'pocket', 'model']);
+const NOWRAP = new Set(['fit', 'hood', 'length', 'kind', 'pocket', 'model', 'yr']);
 // 색 상자 안 표시: N(New), Ex(처분예정), Off(비활성)
 const chipLabel = (it) => (!it.active ? 'Off' : it.nx === 'Ex' ? 'Ex' : it.nx === 'New' ? 'N' : '');
 // 홈과 그룹 상세 상단에서 같은 크기·브랜드 상태 표시를 사용한다.
@@ -126,20 +126,21 @@ function garmentStrip(items) {
   return `<div class="boxes home-garments">${items.map((it) => {
     const stats = itemStats(db, it);
     const state = garmentUsageState(stats, it.tg);
+    const hasPlan = stats.planned.length > 0;
     const label = { unworn: '미착용', achieved: '목표 달성', exceeded: '목표 초과', partial: '목표 미달' }[state];
-    return `<span class="home-garment" data-garment="${esc(it.id)}" title="${esc(it.brand + ' ' + it.color)} · ${stats.cur}/${it.tg}회 · ${label}"><i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}" aria-hidden="true"></i><span class="home-garment-brand is-${state}">${esc(Array.from(it.brand || '').slice(0, 5).join(''))}</span></span>`;
+    return `<span class="home-garment" data-garment="${esc(it.id)}" title="${esc(it.brand + ' ' + it.color)} · ${stats.cur}/${it.tg}회 · ${label}${hasPlan ? ` · 착용예정 ${stats.planned.length}건` : ''}"><i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}" aria-hidden="true"></i><span class="home-garment-brand is-${state}${hasPlan ? ' has-plan' : ''}">${esc(Array.from(it.brand || '').slice(0, 5).join(''))}</span></span>`;
   }).join('')}</div>`;
 }
-// opts: rowAttr(it, x) → 행 속성, sub(it, x) → 아래 작은 줄(없으면 생략), right(it, x) → 오른쪽 칸, rowClass(it, x), headRight
+// opts: rowAttr(it, x) → 행 속성, sub(it, x) → 3번째 줄 왼쪽 보조 설명, right(it, x) → 오른쪽 칸, rowClass(it, x), headRight
 function itemTable(list, { rowAttr = () => '', sub = () => '', right = () => '', rowClass = () => '', headRight = '' } = {}) {
   let t = `<table class="ctbl"><thead><tr><th></th>${COLS.map((pair) => `<th>${pair.map(([, l]) => l).join('<br>')}</th>`).join('')}<th class="rt">${headRight}</th></tr></thead><tbody>`;
   for (const x of list) {
     const it = x.it || x;
     const attr = rowAttr(it, x), cls = rowClass(it, x);
-    const subHtml = sub(it, x); // 비어 있으면 아랫줄 생략
-    const rs = subHtml ? 2 : 1;
-    t += `<tr class="r1 ${cls} ${subHtml ? '' : 'nosub'}" ${attr}><td class="cc" rowspan="${rs}">${chip(it, 'xs', chipLabel(it))}</td>${COLS.map((pair) => `<td>${pair.map(([k, , b]) => `<div class="${b ? 'w7' : ''}${k === 'dates' ? ' dts' : ''}${NOWRAP.has(k) ? ' nw' : ''}">${cellHtml(it, k) || '&nbsp;'}</div>`).join('')}</td>`).join('')}<td class="rt" rowspan="${rs}">${right(it, x)}</td></tr>` +
-      (subHtml ? `<tr class="r2 ${cls}" ${attr}><td colspan="${COLS.length}">${subHtml}</td></tr>` : '');
+    const subHtml = sub(it, x);
+    const datesHtml = itemDates(it, x.s);
+    t += `<tr class="r1 ${cls}" ${attr}><td class="cc" rowspan="2">${chip(it, 'xs', chipLabel(it))}</td>${COLS.map((pair) => `<td>${pair.map(([k, , b]) => `<div class="${b ? 'w7' : ''}${NOWRAP.has(k) ? ' nw' : ''}">${cellHtml(it, k) || '&nbsp;'}</div>`).join('')}</td>`).join('')}<td class="rt" rowspan="2">${right(it, x)}</td></tr>` +
+      `<tr class="r2 ${cls}"><td colspan="${COLS.length}"><div class="r2-row">${subHtml ? `<span class="r2-sub">${subHtml}</span>` : ''}<span class="dts r2-dates">${datesHtml || '&nbsp;'}</span></div></td></tr>`;
   }
   return t + '</tbody></table>';
 }
@@ -192,13 +193,27 @@ function okDate(it, date) {
   return false;
 }
 
-// 사용 기록 추가. 시즌은 날짜로 정함(그 기간의 시즌이 없으면 시즌 없이 기록 → 시즌을 만들면 자동으로 들어감). 같은 날 중복이면 경고 후 허용
+// 해당 날짜에 이미 기록된 착용 의류 요약(실제·계획 포함)
+function existingDayWearLabels(date, excludeItemId = null) {
+  return db.usage
+    .filter((u) => u.date === date && u.itemId !== excludeItemId)
+    .map((u) => {
+      const x = itemById(u.itemId);
+      return x ? `${x.brand} ${x.color}(${u.planned ? '계획' : '실제'})` : null;
+    })
+    .filter(Boolean);
+}
+
+// 사용 기록 추가. 시즌은 날짜로 정함(그 기간의 시즌이 없으면 시즌 없이 기록 → 시즌을 만들면 자동으로 들어감). 같은 날 중복·기존 착용 의류가 있으면 경고 후 허용
 function addUsage(itemId, date, { planned = date > todayStr(), memo = '', silent = false } = {}) {
   const it = itemById(itemId);
   if (!okDate(it, date)) return null;
   const sid = seasonForDate(db, it.type, date);
   if (db.usage.some((u) => u.itemId === itemId && u.date === date)) {
     if (!confirm(`⚠ ${it.brand} ${it.color}은(는) ${md(date)}에 이미 기록되어 있습니다.\n한 번 더 기록할까요?`)) return null;
+  } else {
+    const others = existingDayWearLabels(date, itemId);
+    if (others.length && !confirm(`⚠ ${md(date)}에 이미 착용 의류가 있습니다: ${others.join(', ')}\n추가로 기록할까요?`)) return null;
   }
   const u = { id: nextId('U', db.usage, 4), date, itemId, seasonId: sid, planned, memo };
   db.usage.push(u);
@@ -216,6 +231,7 @@ function askUsage(itemId, date = todayStr()) {
     <div class="row" style="margin-bottom:10px">${chip(it, 'sm')}<div class="grow"><b>${esc(it.brand)}</b> · ${esc(it.color)} · <b>${esc(it.kind)}</b><div class="muted">${specLine(it)}</div></div></div>
     <form class="form" id="uf">
       <label>날짜</label><input type="date" name="date" value="${date}" required>
+      <div class="usage-day-notice" id="uDayNotice" role="status" hidden></div>
       <label>구분</label>
       <div class="seg2"><button type="button" data-k="real">실제 착용</button><button type="button" data-k="plan">계획 (착용예정)</button></div>
       <div class="muted" id="ukHint" style="margin-top:6px"></div>
@@ -227,6 +243,10 @@ function askUsage(itemId, date = todayStr()) {
     const paint = () => {
       m.querySelectorAll('[data-k]').forEach((b) => b.classList.toggle('on', b.dataset.k === kind));
       const d = f.date.value, today = todayStr();
+      const notice = m.querySelector('#uDayNotice');
+      const existing = d ? existingDayWearLabels(d) : [];
+      notice.hidden = !existing.length;
+      notice.textContent = existing.length ? `⚠ ${md(d)}에 이미 착용 의류가 있습니다: ${existing.join(', ')}` : '';
       m.querySelector('#ukHint').textContent =
         kind === 'plan' && d <= today ? '⚠ 계획은 내일 이후 날짜만 가능합니다.' :
         kind === 'real' && d > today ? '⚠ 실제 착용은 오늘까지의 날짜만 가능합니다.' :
@@ -352,6 +372,8 @@ function planAction(uid) {
 }
 // 빨간 예정일을 누르면 어느 화면에서든 예정일 창 (행/카드 이동보다 먼저 처리)
 document.addEventListener('click', (e) => {
+  const r2 = e.target.closest('tr.r2');
+  if (r2 && !e.target.closest('[data-pu],button,a')) { r2.previousElementSibling?.click(); return; }
   const p = e.target.closest('[data-pu]');
   if (!p) return;
   e.preventDefault(); e.stopPropagation();
@@ -626,15 +648,19 @@ function viewGroup(gid) {
   if (editing) {
     const others = typeGroups(g.type);
     h += `<div class="muted" style="margin:0 2px 8px">↑↓로 순서를 바꾸고, 오른쪽에서 그룹을 고르면 그 그룹의 맨 뒤로 옮겨집니다.</div>`;
-    h += items.map(({ it }, i) => `<div class="item ${it.active ? '' : 'off'}" data-order-item="${it.id}">
+    h += items.map(({ it, s }, i) => {
+      const dates = itemDates(it, s);
+      return `<div class="item ${it.active ? '' : 'off'}" data-order-item="${it.id}">
       <b class="muted" style="width:20px;text-align:right">${i + 1}</b>${chip(it, 'sm')}
       <div class="grow"><div class="title">${itemTitle(it)}</div><div class="muted">${specLine(it)}</div>
+        <div class="muted order-dates">${dates || '사용일 없음'}</div>
         <div class="row" style="gap:6px;margin-top:6px">
           <button class="btn sm" data-mv="${it.id}" data-d="-1" ${i === 0 ? 'disabled' : ''}>↑ 위로</button>
           <button class="btn sm" data-mv="${it.id}" data-d="1" ${i === items.length - 1 ? 'disabled' : ''}>↓ 아래로</button>
-          <select data-mg="${it.id}" style="flex:1;padding:5px">${others.map((o) => `<option value="${o.id}" ${o.id === gid ? 'selected' : ''}>${o.id === gid ? '그룹: ' : '→ '}${esc(o.name)}</option>`).join('')}</select>
+          <select data-mg="${it.id}" aria-label="다른 그룹으로 이동" style="flex:1;padding:5px">${others.map((o) => `<option value="${o.id}" ${o.id === gid ? 'selected' : ''}>${o.id === gid ? '그룹 이동' : '→ ' + esc(o.name)}</option>`).join('')}</select>
         </div></div>
-    </div>`).join('');
+    </div>`;
+    }).join('');
   } else {
     h += `<div class="clist">` + itemTable(items, {
       headRight: '사용',
@@ -712,19 +738,19 @@ function viewItem(id) {
   setNav('home');
   const f = (k, v) => (v !== '' && v != null ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
 
-  let h = `<div class="card"><div class="row">${chip(it, 'lg')}<div class="grow">
-      <div class="title" style="font-size:17px">${itemTitle(it)}${badges(it)}</div>
-      <div class="muted">${esc(g?.name)} · ${itemSub(it)}</div></div></div>
-      <div class="stat3" style="margin-top:12px">
-        <div><b>${s.cur}<span class="muted">/${it.tg}</span></b><span class="muted">이번 시즌</span></div>
-        <div><b>${s.last ? md(s.last) : '-'}</b><span class="muted">마지막 사용</span></div>
-        <div><b>${s.planned.length}</b><span class="muted">착용예정</span></div>
+  let h = `<div class="card item-hero"><div class="row">${chip(it, 'lg')}<div class="grow">
+      <div class="title item-hero-title">${itemTitle(it)}${badges(it)}${s.achieved ? '<span class="badge b-ok">목표 달성</span>' : ''}</div>
+      <div class="muted item-hero-sub">${esc(g?.name)} · ${itemSub(it)}</div>
+      <div class="item-hero-stats">
+        <span>착용 <b>${s.cur}</b>/${it.tg}</span>
+        <span class="sep">·</span>
+        <span>마지막 <b>${s.last ? md(s.last) : '-'}</b></span>
+        <span class="sep">·</span>
+        <span>예정 <b class="${s.planned.length ? 'pl' : ''}">${s.planned.length}</b></span>
       </div>
-      ${s.achieved ? '<div style="margin-top:8px"><span class="badge b-ok" style="margin:0">목표 달성</span></div>' : ''}
-    </div>
+    </div></div></div>
     ${itemMediaHtml(it, all)}
     ${pastSeasonsHtml(it)}
-    ${itemStateSection(it)}
     <div class="card">
       <div class="row" style="margin-bottom:8px"><div class="title grow">상세 정보</div><button class="btn sm" id="editBtn">수정</button></div>
       <dl class="kv kv2">
@@ -732,7 +758,8 @@ function viewItem(id) {
         ${f('Tg N.', it.tg)}${f('Hood', it.hood)}${f('Length', it.length)}${f('Fit', it.fit)}${f('Pad', it.pad)}
         ${f('Pocket', it.pocket)}${f('소재', it.material)}${f('종류', it.kind)}${f('상태', it.active ? '활성' : '비활성')}${f('ID', it.id)}${it.memo ? `<dt>메모</dt><dd class="wide">${esc(it.memo)}</dd>` : ''}
       </dl>
-    </div>`;
+    </div>
+    ${itemStateSection(it)}`;
   $app.innerHTML = h;
   bindItemMedia(it);
   document.getElementById('editBtn').onclick = () => editItem(id);

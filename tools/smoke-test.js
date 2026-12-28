@@ -895,6 +895,51 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
       return style.backgroundColor === 'rgb(11, 18, 40)' && style.color === 'rgb(255, 255, 255)' &&
         (!el.querySelector('.muted') || getComputedStyle(el.querySelector('.muted')).color === 'rgb(255, 255, 255)');
     })));
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+  await page.setViewport({ width: 384, height: 740, deviceScaleFactor: 2, isMobile: true });
+  // 1~4번 신규 UI 확인: 예정일 빨간 밑줄, 3줄 표(Yr + 우측 작은 날짜), 순서편집(착용일 + 그룹명 숨김), 기존 착용 알림
+  check('홈·그룹 상단 착용예정 브랜드 빨간 밑줄(--plan 동일)', await page.evaluate(() => {
+    const planBrand = document.querySelector('#groupSummary [data-garment="DISPLAY0"] .home-garment-brand');
+    const noPlanBrand = document.querySelector('#groupSummary [data-garment="DISPLAY1"] .home-garment-brand');
+    const planDate = document.querySelector('.ctbl .pl');
+    return planBrand.classList.contains('has-plan') && !noPlanBrand.classList.contains('has-plan') &&
+      getComputedStyle(planBrand).textDecorationLine.includes('underline') &&
+      getComputedStyle(planBrand).textDecorationColor === getComputedStyle(planDate).color;
+  }));
+  check('의류 목록 3줄 표: 2줄째 Yr·3줄째 우측 작은 착용일자', await page.evaluate(() => {
+    const headers = [...document.querySelectorAll('.ctbl thead th')].map((th) => th.textContent);
+    const r1 = document.querySelector('tr.r1[data-i="DISPLAY1"]');
+    const r2 = r1?.nextElementSibling;
+    const dates = r2?.querySelector('.r2-dates');
+    return headers.some((h) => h.includes('Yr')) && !!r1 && !!dates &&
+      getComputedStyle(dates).textAlign === 'right' && dates.textContent.trim().length > 0 &&
+      document.documentElement.scrollWidth <= innerWidth;
+  }));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-group-3line-384.png'), fullPage: true });
+  await page.goto(URL + '#/'); await wait(100);
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-home-plan-384.png') });
+  await page.goto(URL + '#/group/' + stripFixture.group); await wait(100);
+  await click('[data-edit]'); await wait(100);
+  check('순서편집: 착용일자 표시·그룹명 숨김(그룹 이동 유지)', await page.evaluate(() => {
+    const card = document.querySelector('[data-order-item="DISPLAY1"]');
+    const sel = card.querySelector('[data-mg]');
+    const dates = card.querySelector('.order-dates');
+    return sel.options[sel.selectedIndex].textContent === '그룹 이동' && sel.options.length > 1 &&
+      !!dates && dates.textContent.trim().length > 0 && dates.textContent !== '사용일 없음';
+  }));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-order-edit-384.png') });
+  await click('[data-edit]'); await wait(100);
+  await page.evaluate(() => {
+    db.usage.push({ id: 'DISPLAY-TODAY', itemId: 'DISPLAY1', date: todayStr(), planned: false, seasonId: db.currentSeason.FW });
+    render();
+  }); await wait(60);
+  await click('tr.r1[data-i="DISPLAY0"] [data-wear]'); await wait(100);
+  check('착용입력 창: 해당일 기존 착용 의류 알림 표시', await page.evaluate(() => {
+    const notice = document.querySelector('#uDayNotice');
+    return notice && !notice.hidden && notice.textContent.includes('이미 착용 의류가 있습니다');
+  }));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-usage-notice-384.png') });
+  await click('#ucancel'); await wait(60);
   await page.evaluate(original => { db = JSON.parse(original); save(); render(); }, stripFixture.original);
 
   check('전체 과정 오류 없음', errors.length === 0, errors.join(' | '));

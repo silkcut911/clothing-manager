@@ -33,11 +33,20 @@ const check = (name, value) => { assert.ok(value, name); console.log('PASS  ' + 
     });
     const fixturePath = path.resolve(__dirname, '../dist/photo-camera-exif6.jpg');
     fs.writeFileSync(fixturePath, Buffer.from(fixture));
-    check('사진 없는 기존 데이터: 등록 버튼·사진 없음·촬영/갤러리 입력 분리', await page.evaluate(() =>
-      !Object.hasOwn(itemById('C001'), 'photo') && document.querySelector('#photoChoose').textContent === '등록' &&
-      !document.querySelector('#photoDelete') && !document.querySelector('.item-photo-size') && document.querySelector('.item-photo-empty') &&
+    check('사진 없는 기존 데이터: 통합 카드·사진 등록 버튼·제목/빈박스 제거·촬영/갤러리 분리', await page.evaluate(() =>
+      !Object.hasOwn(itemById('C001'), 'photo') && document.querySelector('#photoChoose').textContent === '사진 등록' &&
+      !document.querySelector('#photoDelete') && !document.querySelector('.item-photo-size') && !document.querySelector('.item-photo-empty') &&
+      !document.querySelector('#itemPhotoTitle') && document.querySelector('#itemMedia').classList.contains('no-photo') &&
       document.querySelector('#photoCameraIn').getAttribute('capture') === 'environment' &&
       !document.querySelector('#photoGalleryIn').hasAttribute('capture')));
+    check('의류 상세 상단 카드: 아이콘 54×72 유지·높이 축소·시즌별 상태 맨 아래', await page.evaluate(() => {
+      const hero = document.querySelector('.item-hero'), icon = hero.querySelector('.chip.lg').getBoundingClientRect();
+      const cards = [...document.querySelectorAll('#app > .card')];
+      const lastCard = cards[cards.length - 1];
+      return Math.round(icon.width) === 54 && Math.round(icon.height) === 72 && hero.offsetHeight < 120 &&
+        lastCard.textContent.includes('시즌별 상태');
+    }));
+    await page.screenshot({ path: path.resolve(__dirname, '../dist/item-detail-nophoto-384.png'), fullPage: true });
 
     const orientationChecks = await page.evaluate(async () => {
       const expected = [[0,1,2,3], [1,0,3,2], [3,2,1,0], [2,3,0,1], [0,2,1,3], [2,0,3,1], [3,1,2,0], [1,3,0,2]];
@@ -207,7 +216,7 @@ const check = (name, value) => { assert.ok(value, name); console.log('PASS  ' + 
     check('어두운 테마도 사진 고정 크기·계획 색상 유지', await page.evaluate(() => document.querySelector('.item-photo-image').getBoundingClientRect().width === 96));
     await page.emulateMediaFeatures([{ name:'prefers-color-scheme', value:'light' }]);
     await click('#photoDelete');
-    check('삭제 버튼: photo 필드 제거·빈 사진 표시·용량 숨김', await page.evaluate(() => !Object.hasOwn(itemById('C001'),'photo') && !!document.querySelector('.item-photo-empty') && !document.querySelector('.item-photo-size')));
+    check('삭제 버튼: photo 필드 제거·통합 카드(사진 등록 버튼)·용량 숨김', await page.evaluate(() => !Object.hasOwn(itemById('C001'),'photo') && !document.querySelector('.item-photo-empty') && document.querySelector('#photoChoose').textContent === '사진 등록' && !document.querySelector('.item-photo-size')));
 
     const deletion = await page.evaluate(() => {
       const c = document.createElement('canvas'); c.width = 80; c.height = 115;
