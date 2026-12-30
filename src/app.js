@@ -139,8 +139,10 @@ function itemTable(list, { rowAttr = () => '', sub = () => '', right = () => '',
     const attr = rowAttr(it, x), cls = rowClass(it, x);
     const subHtml = sub(it, x);
     const datesHtml = itemDates(it, x.s);
-    t += `<tr class="r1 ${cls}" ${attr}><td class="cc" rowspan="2">${chip(it, 'xs', chipLabel(it))}</td>${COLS.map((pair) => `<td>${pair.map(([k, , b]) => `<div class="${b ? 'w7' : ''}${NOWRAP.has(k) ? ' nw' : ''}">${cellHtml(it, k) || '&nbsp;'}</div>`).join('')}</td>`).join('')}<td class="rt" rowspan="2">${right(it, x)}</td></tr>` +
-      `<tr class="r2 ${cls}"><td colspan="${COLS.length}"><div class="r2-row">${subHtml ? `<span class="r2-sub">${subHtml}</span>` : ''}<span class="dts r2-dates">${datesHtml || '&nbsp;'}</span></div></td></tr>`;
+    const hasR2 = !!(subHtml || datesHtml);
+    const span = hasR2 ? ' rowspan="2"' : '';
+    t += `<tr class="r1 ${cls}${hasR2 ? '' : ' nosub'}" ${attr}><td class="cc"${span}>${chip(it, 'xs', chipLabel(it))}</td>${COLS.map((pair) => `<td>${pair.map(([k, , b]) => `<div class="${b ? 'w7' : ''}${NOWRAP.has(k) ? ' nw' : ''}">${cellHtml(it, k) || '&nbsp;'}</div>`).join('')}</td>`).join('')}<td class="rt"${span}>${right(it, x)}</td></tr>` +
+      (hasR2 ? `<tr class="r2 ${cls}"><td colspan="${COLS.length}"><div class="r2-row">${subHtml ? `<span class="r2-sub">${subHtml}</span>` : ''}${datesHtml ? `<span class="dts r2-dates">${datesHtml}</span>` : ''}</div></td></tr>` : '');
   }
   return t + '</tbody></table>';
 }
@@ -486,7 +488,7 @@ function viewHome() {
   const missing = missingWearDays(db);
   if (missing.length) h += `<div class="missing-wear" id="missingWear" role="link" tabindex="0" aria-label="착용정보 미입력 ${missing.length}일. 가장 최근 미입력 날짜 입력"><span id="missingWearText"></span></div>`;
   h += `<button class="btn sm${homeRecommendationsOpen ? ' pri' : ''}" id="homeRecommendationsToggle" aria-expanded="${homeRecommendationsOpen}" aria-controls="homeRecommendations" style="margin-bottom:10px">추천의류 ${homeRecommendationsOpen ? '▴' : '▾'}</button>`;
-  if (homeRecommendationsOpen) h += `<section id="homeRecommendations"><div class="recommend-header"><span class="section-t grow">오늘 추천의류 · ${md(todayStr())}</span><button class="btn sm" id="homeRecommendDirection" aria-label="추천 방향 전환">추천 방향 ${dayRecommendationOptions.direction === 'above' ? '↑ 이전' : '↓ 다음'}</button></div>${recommendationListHtml(todayStr(), dayRecommendations(todayStr()))}</section>`;
+  if (homeRecommendationsOpen) h += `<section id="homeRecommendations"><div class="recommend-header"><span class="section-t grow">오늘 추천의류 · ${md(todayStr())}</span></div>${recommendationListHtml(todayStr(), dayRecommendations(todayStr()))}</section>`;
   let stats = '';
   if (!prog) {
     h += `<div class="card"><div class="title">${type} 진행중인 시즌이 없습니다</div><p class="muted">설정 → ${type} 시즌에서 새 시즌을 만들고 시작하세요. 지난 시즌은 [지난 시즌 보기]로 볼 수 있습니다.</p><a class="btn pri" href="#/settings">설정으로</a></div>`;
@@ -543,11 +545,6 @@ function viewHome() {
     const restore = keepScroll(); homeRecommendationsOpen = !homeRecommendationsOpen; restore();
   };
   $app.querySelectorAll('#homeRecommendations [data-add]').forEach((row) => (row.onclick = () => askUsage(row.dataset.add, todayStr())));
-  document.getElementById('homeRecommendDirection')?.addEventListener('click', () => {
-    const restore = keepScroll();
-    dayRecommendationOptions.direction = dayRecommendationOptions.direction === 'above' ? 'next' : 'above';
-    saveDayRecommendationOptions(); restore();
-  });
   fitMissingWearSummary();
   $app.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => go('#/group/' + b.dataset.g)));
   $app.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => {
@@ -650,14 +647,16 @@ function viewGroup(gid) {
     h += `<div class="muted" style="margin:0 2px 8px">↑↓로 순서를 바꾸고, 오른쪽에서 그룹을 고르면 그 그룹의 맨 뒤로 옮겨집니다.</div>`;
     h += items.map(({ it, s }, i) => {
       const dates = itemDates(it, s);
-      return `<div class="item ${it.active ? '' : 'off'}" data-order-item="${it.id}">
-      <b class="muted" style="width:20px;text-align:right">${i + 1}</b>${chip(it, 'sm')}
-      <div class="grow"><div class="title">${itemTitle(it)}</div><div class="muted">${specLine(it)}</div>
-        <div class="muted order-dates">${dates || '사용일 없음'}</div>
-        <div class="row" style="gap:6px;margin-top:6px">
+      const headSub = itemSub(it);
+      const restSpec = [it.hood, it.length, it.fit, it.pad, it.pocket].filter(Boolean).map(esc).join(' · ');
+      return `<div class="item order-card ${it.active ? '' : 'off'}" data-order-item="${it.id}">
+      <b class="muted order-num">${i + 1}</b>${chip(it, 'sm')}
+      <div class="grow"><div class="order-head"><div class="title">${itemTitle(it)}</div>${headSub ? `<span class="order-head-sub">${headSub}</span>` : ''}</div>
+        <div class="muted order-meta"><span class="order-spec" title="${restSpec}">${restSpec}</span>${dates ? `<span class="order-dates">${dates}</span>` : ''}</div>
+        <div class="row order-actions">
           <button class="btn sm" data-mv="${it.id}" data-d="-1" ${i === 0 ? 'disabled' : ''}>↑ 위로</button>
           <button class="btn sm" data-mv="${it.id}" data-d="1" ${i === items.length - 1 ? 'disabled' : ''}>↓ 아래로</button>
-          <select data-mg="${it.id}" aria-label="다른 그룹으로 이동" style="flex:1;padding:5px">${others.map((o) => `<option value="${o.id}" ${o.id === gid ? 'selected' : ''}>${o.id === gid ? '그룹 이동' : '→ ' + esc(o.name)}</option>`).join('')}</select>
+          <select data-mg="${it.id}" aria-label="다른 그룹으로 이동" style="flex:1">${others.map((o) => `<option value="${o.id}" ${o.id === gid ? 'selected' : ''}>${o.id === gid ? '그룹 이동' : '→ ' + esc(o.name)}</option>`).join('')}</select>
         </div></div>
     </div>`;
     }).join('');
@@ -958,86 +957,93 @@ function bindNoWearControls(date) {
 }
 let pickGroup = null;
 const daySearch = { active: false, query: '', scope: 'current' };
-const DAY_RECOMMENDATION_KEY = 'clothes-day-recommendations-v1';
-const dayRecommendationOptions = (() => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(DAY_RECOMMENDATION_KEY)) || {};
-    return { direction: saved.direction === 'above' ? 'above' : 'next' };
-  } catch (e) { return { direction: 'next' }; }
-})();
-function saveDayRecommendationOptions() {
-  try { localStorage.setItem(DAY_RECOMMENDATION_KEY, JSON.stringify(dayRecommendationOptions)); }
-  catch (e) { toast('추천 설정을 저장하지 못했습니다.'); }
+// 인접 그룹 이동 방향: FW는 1/10 이전 위(-1)·이후 아래(+1), SS는 8/1 이전 위(-1)·이후 아래(+1)
+function adjacentGroupDirection(type, date) {
+  const mmdd = date.slice(5);
+  if (type === 'FW') return mmdd >= '08-01' || mmdd < '01-10' ? -1 : 1;
+  return mmdd < '08-01' ? -1 : 1;
 }
-// 날짜가 가까운 같은 시즌 기록부터 순회하고, 4벌이 안 차면 첫 기준의 인접 그룹으로 보충한다.
+// 오늘 → 내일 → 어제 순으로 같은 그룹 다음·다다음(그룹당 최대 2벌), 부족하면 날짜 기준 인접 그룹 보충
 function dayRecommendations(date) {
-  const above = dayRecommendationOptions.direction === 'above';
-  const dirLabel = above ? '이전 의류' : '다음 의류';
   const excluded = new Set(db.usage.filter((u) => u.date === date || (u.planned && u.date >= date)).map((u) => u.itemId));
-  const selected = [], seen = new Set();
+  const selected = [], seen = new Set(), groupCount = new Map();
   const add = (it, reason) => {
+    if (selected.length >= 4) return false;
     const wy = windowYear(it.type, date);
     if (wy == null || !itemStateInfo(db, it, wy).active || excluded.has(it.id) || seen.has(it.id)) return false;
     if (itemStats(db, it).achieved) return false;
-    seen.add(it.id); selected.push({ it, reason }); return true;
+    if ((groupCount.get(it.groupId) || 0) >= 2) return false;
+    seen.add(it.id);
+    groupCount.set(it.groupId, (groupCount.get(it.groupId) || 0) + 1);
+    selected.push({ it, reason });
+    return true;
   };
-  const buckets = new Map();
-  for (const u of db.usage) {
-    const it = itemById(u.itemId);
-    if (!it) continue;
+  const sameSeason = db.usage.map((u) => ({ u, it: itemById(u.itemId) })).filter(({ u, it }) => {
+    if (!it) return false;
     const wy = windowYear(it.type, date);
-    if (wy == null || windowYear(it.type, u.date) !== wy) continue;
-    const diff = daysBetween(date, u.date), dist = Math.abs(diff);
-    const kind = diff === 0 ? 0 : diff < 0 && !u.planned ? 1 : diff > 0 && u.planned ? 2 : -1;
-    if (kind < 0) continue;
-    const key = `${dist}:${kind}:${u.date}`;
-    let b = buckets.get(key);
-    if (!b) buckets.set(key, b = { dist, kind, day: u.date, items: [], ids: new Set() });
-    if (!b.ids.has(it.id)) { b.ids.add(it.id); b.items.push(it); }
+    return wy != null && windowYear(it.type, u.date) === wy;
+  });
+  if (!sameSeason.length) return selected;
+
+  const anchorSpecs = [
+    { day: date, label: '오늘 착용' },
+    { day: addDays(date, 1), label: '내일 일정' },
+    { day: addDays(date, -1), label: '어제 착용' },
+  ];
+  let anchors = anchorSpecs.map(({ day, label }) => {
+    const items = [], ids = new Set();
+    for (const { u, it } of sameSeason) if (u.date === day && !ids.has(it.id)) { ids.add(it.id); items.push(it); }
+    return { day, label, items };
+  }).filter((a) => a.items.length);
+
+  if (!anchors.length) {
+    const nearest = [...sameSeason].sort((a, b) => {
+      const da = Math.abs(daysBetween(date, a.u.date)), dbDist = Math.abs(daysBetween(date, b.u.date));
+      return da - dbDist || (a.u.date < date ? 0 : 1) - (b.u.date < date ? 0 : 1);
+    })[0];
+    const items = [], ids = new Set();
+    for (const { u, it } of sameSeason) if (u.date === nearest.u.date && !ids.has(it.id)) { ids.add(it.id); items.push(it); }
+    anchors = [{ day: nearest.u.date, label: `최근 기록(${md(nearest.u.date)})`, items }];
   }
-  const ordered = [...buckets.values()].sort((a, b) => a.dist - b.dist || a.kind - b.kind);
-  if (!ordered.length) return selected;
-  const labelOf = (b) => b.kind === 0 ? '당일 착용'
-    : b.kind === 1 ? (b.dist === 1 ? '전일 착용' : `최근 착용(${md(b.day)})`)
-    : (b.dist === 1 ? '익일 예정' : `가까운 예정(${md(b.day)})`);
-  const following = (items) => {
-    const lists = items.map((it) => {
-      const group = groupItems(it.groupId), at = group.findIndex((i) => i.id === it.id);
-      return above ? group.slice(0, at).reverse().concat(group.slice(at + 1).reverse())
-        : group.slice(at + 1).concat(group.slice(0, at));
-    });
-    const queue = [];
-    for (let n = 0; lists.some((list) => n < list.length); n++) {
-      for (const list of lists) if (list[n]) queue.push(list[n]);
-    }
-    return queue;
-  };
-  // 1단계: 날짜 거리순으로 기준 그룹 탐색 (같은 거리면 과거 실제·미래 예정을 번갈아 뽑는다)
-  for (let i = 0; i < ordered.length && selected.length < 4;) {
-    const dist = ordered[i].dist, sameDist = [];
-    while (i < ordered.length && ordered[i].dist === dist) sameDist.push(ordered[i++]);
-    for (const b of sameDist) if (b.kind === 1) {
-      for (const it of b.items) { add(it, labelOf(b)); if (selected.length === 4) return selected; }
-    }
-    const queues = sameDist.map((b) => ({ label: labelOf(b), list: following(b.items) }));
-    while (selected.length < 4 && queues.some((q) => q.list.length)) {
-      for (const q of queues) {
-        while (q.list.length) if (add(q.list.shift(), `${q.label} 그룹의 ${dirLabel}`)) break;
-        if (selected.length === 4) return selected;
+
+  // 1단계: 오늘 → 내일 → 어제 순으로 같은 그룹 다음·다다음 추천 (그룹당 최대 2벌)
+  for (const a of anchors) {
+    for (const base of a.items) {
+      if (selected.length >= 4) return selected;
+      if ((groupCount.get(base.groupId) || 0) >= 2) continue;
+      const group = groupItems(base.groupId), at = group.findIndex((i) => i.id === base.id);
+      if (at < 0) continue;
+      const following = group.slice(at + 1).concat(group.slice(0, at));
+      let picked = 0;
+      for (const cand of following) {
+        if (add(cand, `${a.label} 그룹 다음`)) {
+          if (++picked >= 2 || selected.length >= 4) break;
+        }
       }
     }
   }
-  // 2단계: 4벌이 안 차면 첫 기준 그룹의 인접 그룹을 방향대로 순회해 보충한다.
-  const first = ordered[0].items[0], groups = typeGroups(first.type);
-  const at = groups.findIndex((g) => g.id === first.groupId);
-  const adj = at < 0 ? [] : above
-    ? groups.slice(0, at).reverse().concat(groups.slice(at + 1).reverse())
-    : groups.slice(at + 1).concat(groups.slice(0, at));
-  for (const g of adj) {
-    const list = above ? [...groupItems(g.id)].reverse() : groupItems(g.id);
-    for (const it of list) {
-      add(it, `인접 그룹의 ${dirLabel}`);
-      if (selected.length === 4) return selected;
+
+  // 2단계: 4벌 미만이면 첫 기준 그룹에서 날짜 방향(FW 1/10, SS 8/1) 인접 그룹으로 이동해 그룹당 최대 2벌씩 보충
+  if (selected.length < 4) {
+    const first = anchors[0].items[0], groups = typeGroups(first.type);
+    const at = groups.findIndex((g) => g.id === first.groupId);
+    if (at >= 0 && groups.length > 1) {
+      const dir = adjacentGroupDirection(first.type, date);
+      const forward = [], backward = [];
+      for (let i = at + dir; i >= 0 && i < groups.length; i += dir) forward.push(groups[i]);
+      for (let i = at - dir; i >= 0 && i < groups.length; i -= dir) backward.push(groups[i]);
+      const dirText = dir < 0 ? '상위 그룹' : '하위 그룹';
+      const oppText = dir < 0 ? '하위 그룹' : '상위 그룹';
+      for (const [list, text] of [[forward, dirText], [backward, oppText]]) {
+        for (const g of list) {
+          if ((groupCount.get(g.id) || 0) >= 2) continue;
+          for (const cand of groupItems(g.id)) {
+            add(cand, `${text} 추천`);
+            if (selected.length >= 4 || (groupCount.get(g.id) || 0) >= 2) break;
+          }
+          if (selected.length >= 4) return selected;
+        }
+      }
     }
   }
   return selected;
@@ -1099,7 +1105,6 @@ function viewDay(date, inputOnly = false) {
     const recommendations = dayRecommendations(date);
     h += `<section id="dayRecommendations"><div class="recommend-header">
       <span class="section-t grow">추천의류</span>
-      <button class="btn sm${dayRecommendationOptions.direction === 'above' ? ' pri' : ''}" id="recommendDirection" role="switch" aria-label="이전 방향 추천" aria-checked="${dayRecommendationOptions.direction === 'above'}" title="${dayRecommendationOptions.direction === 'above' ? '당일 착용 의류 기준 이전 방향' : '당일 착용 의류 기준 다음 방향'}">추천 방향 ${dayRecommendationOptions.direction === 'above' ? '↑' : '↓'}</button>
       <button class="btn sm${daySearch.active ? ' pri' : ''}" id="daySearchToggle" aria-pressed="${daySearch.active}">검색</button></div>`;
     h += recommendationListHtml(date, recommendations);
     h += `</section>`;
@@ -1127,11 +1132,6 @@ function viewDay(date, inputOnly = false) {
   document.getElementById('next').onclick = () => to(addDays(date, 1));
   document.getElementById('dt').onchange = (e) => e.target.value && to(e.target.value);
   bindNoWearControls(date);
-  document.getElementById('recommendDirection')?.addEventListener('click', () => {
-    const restore = keepScroll();
-    dayRecommendationOptions.direction = dayRecommendationOptions.direction === 'above' ? 'next' : 'above';
-    saveDayRecommendationOptions(); restore();
-  });
   document.getElementById('daySearchToggle').onclick = () => {
     daySearch.active = !daySearch.active; render();
     if (daySearch.active) document.getElementById('dayClothesSearch').focus();
@@ -1238,12 +1238,21 @@ function viewSettings() {
       const list = [...(db.terms[f] || [])].sort((a, b) => a.localeCompare(b));
       const nUse = (v) => db.items.filter((x) => x[f] === v).length;
       const unused = list.filter((v) => !nUse(v)).length;
+      const yrValues = f === 'brand' ? [...new Set(db.items.map((x) => yr2(x.yr)))].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : Number(b) - Number(a))) : [];
+      const yrHtml = f === 'brand' ? `<details class="terms"${openTerms.has('yr') ? ' open' : ''} data-tf="yr"><summary><b>Yr (구입연도)</b> <span class="muted">${yrValues.filter(Boolean).length}개 연도</span></summary>` +
+        yrValues.map((y) => {
+          const matched = db.items.filter((x) => yr2(x.yr) === y);
+          const fw = matched.filter((x) => x.type === 'FW').length;
+          const ss = matched.filter((x) => x.type === 'SS').length;
+          const detail = [fw ? `FW ${fw}` : '', ss ? `SS ${ss}` : ''].filter(Boolean).join(' · ');
+          return `<div class="list-date"><span class="grow">${y ? `${esc(y)}년` : '미입력'} <span class="muted">${matched.length}벌${detail ? ` (${detail})` : ''}</span></span></div>`;
+        }).join('') + `</details>` : '';
       return `<details class="terms"${openTerms.has(f) ? ' open' : ''} data-tf="${f}"><summary><b>${FIELD_LABEL[f]}</b> <span class="muted">${list.length}개${unused ? ` · 안 쓰는 값 ${unused}` : ''}</span></summary>` +
         (f === 'hood' ? '<div class="muted" style="margin:4px 0">오른쪽에서 옷 그림의 목 모양(후드 / 칼라 / 일반)을 고릅니다. 새 값은 일반입니다.</div>' : '') +
         list.map((v) => { const n = nUse(v); return `<div class="list-date"><span class="grow">${esc(v)} <span class="muted">${n}벌</span></span>` +
           (f === 'hood' ? `<select data-nk="${esc(v)}" style="width:auto;padding:4px 6px">${Object.entries(NECK_NAME).map(([k, t]) => `<option value="${k}" ${(db.neck[neckKey(v)] || 'plain') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '') +
           `<button class="btn sm" data-te="${f}" data-v="${esc(v)}">수정</button>${n ? '' : `<button class="btn sm danger" data-td="${f}" data-v="${esc(v)}">삭제</button>`}</div>`; }).join('') +
-        `</details>`;
+        `</details>` + yrHtml;
     }).join('') + `</div>
     <div class="section-t">색상 (${db.colors.length})</div><div class="card">` +
     db.colors.map((c, i) => `<div class="list-date"><input type="color" data-ci="${i}" value="${esc(c.hex)}" style="width:44px;height:34px;padding:2px">

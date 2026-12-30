@@ -516,83 +516,101 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   }));
   await page.evaluate((original) => { db = JSON.parse(original); save(); }, wearOriginal);
 
-  // 실제 착용·계획·목표 달성 제외와 당일 기준 양방향 탐색.
+  // 추천 규칙: 오늘 → 내일 → 어제 순 같은 그룹 다음·다다음(그룹당 최대 2벌), 부족하면 날짜 기준 인접 그룹(FW 1/10, SS 8/1)
   const recommendationOriginal = await page.evaluate(() => JSON.stringify(db));
   const recommendationResult = await page.evaluate(() => {
-    const date = addDays(todayStr(), -2), type = windowYear('FW', date) != null ? 'FW' : 'SS';
-    const groups = typeGroups(type), template = db.items.find((it) => it.type === type);
-    db.viewType = type; daySearch.active = false; dayRecommendationOptions.direction = 'next';
-    db.items = ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => ({ ...template, id, active: true, tg: 2,
-      groupId: groups[i < 3 ? 0 : 1].id, order: i % 3, brand: '추천 ' + id }));
-    const record = (itemId, day, planned = false) => ({ id: 'R' + db.usage.length, itemId, date: day,
-      planned, seasonId: db.currentSeason[type], memo: '' });
-    db.usage = [record('A', addDays(date, -1)), record('D', addDays(date, 1), true)];
-    const ids = () => dayRecommendations(date).map(({ it }) => it.id).join();
-    const standard = ids() === 'A,B,E,C';
-    db.usage.push(record('A', addDays(date, -1)), record('E', addDays(date, -4)), record('E', addDays(date, -3)));
-    const achieved = ids() === 'B,F,C';
-    setItemState(db, itemById('B'), false, windowYear(type, date));
-    const inactive = ids() === 'C,F';
-    setItemState(db, itemById('B'), true, windowYear(type, date));
-    itemById('A').tg = 10; itemById('E').tg = 10;
-    const targetChanged = ids() === 'A,B,E,C';
-    db.usage.push(record('B', date), record('C', date, true));
-    const currentExcluded = ids() === 'A,E,F';
-    db.usage = [record('B', date), record('D', addDays(date, 1), true)];
-    const next = ids() === 'C,A,E,F';
-    dayRecommendationOptions.direction = 'above';
-    const previous = ids() === 'A,C,F,E';
-    db.usage.push(record('A', addDays(date, 4), true));
-    const plannedExcluded = ids() === 'C,F,E';
-    db.usage.push(record('B', date));
-    const duplicate = ids() === 'C,F,E';
-    dayRecommendationOptions.direction = 'next';
-    db.usage = [record('A', addDays(date, -3)), record('D', addDays(date, 2), true)];
-    const distRecs = dayRecommendations(date);
-    const nearFutureOverFarPast = distRecs.map(({ it }) => it.id).join() === 'E,F,A,B' &&
-      distRecs[0].reason.startsWith('가까운 예정(') && distRecs[2].reason.startsWith('최근 착용(');
-    db.usage = [record('B', date)];
-    const adjNextRecs = dayRecommendations(date);
-    const adjNext = adjNextRecs.map(({ it }) => it.id).join() === 'C,A,D,E' && adjNextRecs[2].reason.startsWith('인접 그룹');
-    dayRecommendationOptions.direction = 'above';
-    const adjAbove = ids() === 'A,C,F,E';
-    dayRecommendationOptions.direction = 'next';
-    db.usage = [record('A', addDays(date, -365))];
-    const sameSeasonOnly = ids() === '';
-    db.usage = []; const empty = ids() === '';
-    db.usage = [record('A', addDays(date, -1)), record('D', addDays(date, 1), true)];
-    dayRecommendationOptions.direction = 'next';
+    const groups = typeGroups('FW'), template = db.items.find((it) => it.type === 'FW');
+    db.viewType = 'FW'; daySearch.active = false;
+    // 3개 그룹(G0: A,B,C / G1: D,E,F / G2: G,H,I)으로 위·아래 인접 그룹까지 검증
+    db.items = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map((id, i) => ({
+      ...template, id, active: true, tg: 2,
+      groupId: groups[Math.floor(i / 3)].id, order: i % 3, brand: '추천 ' + id,
+    }));
+    const rec = (itemId, day, planned = false) => ({
+      id: 'R' + db.usage.length, itemId, date: day, planned,
+      seasonId: seasonForDate(db, 'FW', day) || db.currentSeason.FW, memo: '',
+    });
+    const idsAt = (d) => dayRecommendations(d).map(({ it }) => it.id).join();
+
+    // 현재 진행중 FW 시즌 연도 기준으로 12/20(1/10 이전), 1/9(이전 경계), 1/10(이후 경계) 검증
+    const fwYear = seasonYear(seasonById(db.currentSeason.FW));
+    const dec = `${fwYear}-12-20`, jan9 = `${fwYear + 1}-01-09`, jan10 = `${fwYear + 1}-01-10`;
+    // 내일(G1: D) → 어제(G0: A): 내일 먼저(E,F) + 어제(B,C)
+    db.usage = [rec('A', addDays(dec, -1)), rec('D', addDays(dec, 1), true)];
+    const tomorrowBeforeYesterday = idsAt(dec) === 'E,F,B,C';
+
+    // 오늘(G0: A) + 내일(G1: D) + 어제(G2: G): 오늘(B,C) + 내일(E,F)로 4벌 완료
+    db.usage = [rec('A', dec), rec('D', addDays(dec, 1), true), rec('G', addDays(dec, -1))];
+    const todayTomorrowFirst = idsAt(dec) === 'B,C,E,F';
+
+    // 오늘(G1: D) + 내일(G1: E) + 어제(G2: G): G1이 2벌 차면 내일(G1)을 건너뛰고 어제(G2)로 이동
+    db.items.push({ ...template, id: 'D2', active: true, tg: 2, groupId: groups[1].id, order: 3, brand: '추천 D2' });
+    db.usage = [rec('D', dec), rec('E', addDays(dec, 1), true), rec('G', addDays(dec, -1))];
+    const capTwoPerGroup = idsAt(dec) === 'F,D2,H,I';
+
+    // 어제·오늘·내일 모두 같은 그룹(G1): 1/10 이전(12/20) → 위 그룹(G0: A, B)
+    db.usage = [rec('D', dec), rec('E', addDays(dec, 1), true), rec('F', addDays(dec, -1))];
+    const beforeJan10GoesUp = idsAt(dec) === 'F,D2,A,B';
+
+    // 1/9 (1/10 이전 경계) → 위 그룹(G0)
+    db.usage = [rec('D', jan9)];
+    const jan9Up = idsAt(jan9) === 'E,F,A,B';
+
+    // 1/10 이후(1/10) → 아래 그룹(G2: G, H)
+    db.usage = [rec('D', jan10)];
+    const jan10Down = idsAt(jan10) === 'E,F,G,H';
+
+    // 끝 그룹(맨 위 G0)에서 1/10 이전 → 위 그룹 없으므로 아래 인접 그룹(G1: D, E)으로 이동(순환 X)
+    db.usage = [rec('A', dec)];
+    const topEdgeReverses = idsAt(dec) === 'B,C,D,E';
+
+    // 제외 조건: 목표 달성(E), 미래 계획(F), 비활성(D2)
+    db.usage = [rec('D', dec), rec('E', addDays(dec, -5)), rec('E', addDays(dec, -4)), rec('F', addDays(dec, 3), true)];
+    const excludedAchievedAndFuture = idsAt(dec) === 'D2,A,B,G';
+    setItemState(db, itemById('D2'), false, windowYear('FW', dec));
+    const excludedInactive = idsAt(dec) === 'A,B,G,H';
+    setItemState(db, itemById('D2'), true, windowYear('FW', dec));
+
+    // SS 8/1 이전 위(-1) · 이후 아래(+1) 방향 확인
+    const ssDirCheck = adjacentGroupDirection('SS', '2026-07-31') === -1 && adjacentGroupDirection('SS', '2026-08-01') === 1;
+
+    // 3일 모두 비면 가장 가까운 날 1개 기준
+    db.usage = [rec('D', addDays(dec, -3)), rec('G', addDays(dec, -5))];
+    const fallbackNearest = idsAt(dec) === 'E,F,A,B';
+
+    // 다른 시즌 기록은 제외, 기록 없으면 빈 배열
+    db.usage = [rec('A', addDays(dec, -365))];
+    const sameSeasonOnly = idsAt(dec) === '';
+    db.usage = [];
+    const empty = idsAt(dec) === '';
+
+    // 화면 검증용 데이터 세팅 (어제 G0:A, 내일 G1:D → E,F,B,C)
+    const date = addDays(todayStr(), -2);
+    const type = windowYear('FW', date) != null ? 'FW' : 'SS';
+    db.viewType = type;
+    db.items = db.items.filter((it) => it.id !== 'D2');
+    db.items.forEach((it) => { it.type = type; it.groupId = typeGroups(type)[Math.floor(['A','B','C','D','E','F','G','H','I'].indexOf(it.id) / 3)].id; it.tg = 10; });
+    db.usage = [
+      { id: 'R1', itemId: 'A', date: addDays(date, -1), planned: false, seasonId: db.currentSeason[type], memo: '' },
+      { id: 'R2', itemId: 'D', date: addDays(date, 1), planned: true, seasonId: db.currentSeason[type], memo: '' },
+    ];
     go('#/day/' + date); render(); document.querySelector('.toast')?.remove();
-    return { date, standard, achieved, inactive, targetChanged, currentExcluded, next, previous, plannedExcluded, duplicate, nearFutureOverFarPast, adjNext, adjAbove, sameSeasonOnly, empty };
+    return { date, tomorrowBeforeYesterday, todayTomorrowFirst, capTwoPerGroup, beforeJan10GoesUp, jan9Up, jan10Down, topEdgeReverses, excludedAchievedAndFuture, excludedInactive, ssDirCheck, fallbackNearest, sameSeasonOnly, empty };
   });
   await wait(100);
-  check('추천: 당일 실제·계획·미래 계획·목표 달성 제외, 방향·중복·목표 변경',
+  check('추천: 오늘→내일→어제, 그룹당 2벌 상한, 1/10 기준 위/아래 인접 그룹, 제외 조건',
     Object.entries(recommendationResult).filter(([key]) => key !== 'date').every(([, value]) => value), JSON.stringify(recommendationResult));
-  check('추천 4벌 및 방향·검색 버튼', await page.evaluate(() =>
+  check('추천 4벌 및 방향 버튼 제거·검색 버튼 유지', await page.evaluate(() =>
     document.querySelectorAll('#dayRecommendations tr.r1[data-add]').length === 4 &&
-    [...document.querySelectorAll('.recommend-header button')].map(b => b.id).join() === 'recommendDirection,daySearchToggle' &&
-    !document.querySelector('#recommendAchieved')));
+    [...document.querySelectorAll('#dayRecommendations tr.r1[data-add]')].map((r) => r.dataset.add).join() === 'E,F,B,C' &&
+    [...document.querySelectorAll('.recommend-header button')].map(b => b.id).join() === 'daySearchToggle' &&
+    !document.querySelector('#recommendDirection') && !document.querySelector('#recommendAchieved')));
   await page.screenshot({ path: path.resolve(__dirname, '../dist/day-recommendations-384.png'), fullPage: true });
-  const recommendedIds = () => page.evaluate(() => [...document.querySelectorAll('#dayRecommendations tr.r1[data-add]')].map(row => row.dataset.add).join());
-  await click('#recommendDirection');
-  check('이전 방향 및 그룹 끝 순환', await recommendedIds() === 'A,C,F,B');
-  await page.screenshot({ path: path.resolve(__dirname, '../dist/day-recommendations-above-384.png'), fullPage: true });
   for (const width of [384, 360]) {
     await page.setViewport({ width, height: 740, deviceScaleFactor: 2, isMobile: true });
     check(width + 'px 추천 가로 넘침 없음', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await page.setViewport({ width: 384, height: 740, deviceScaleFactor: 2, isMobile: true });
-  const recommendationFixture = await page.evaluate(() => {
-    save();
-    localStorage.setItem(DAY_RECOMMENDATION_KEY, JSON.stringify({ direction: 'above', includeAchieved: true }));
-    return JSON.stringify(db);
-  });
-  await page.reload(); await wait(100);
-  check('추천 방향 새로고침 유지', await page.evaluate(() => dayRecommendationOptions.direction === 'above' &&
-    document.querySelector('#recommendDirection').getAttribute('aria-checked') === 'true'));
-  await page.evaluate(fixture => { db = JSON.parse(fixture); render(); }, recommendationFixture);
-  await click('#recommendDirection');
-  check('다음 방향 복귀', await recommendedIds() === 'A,B,E,C');
   await click('#daySearchToggle');
   check('검색 중 추천 유지', await page.evaluate(() => !!document.querySelector('#dayClothesSearch') && document.querySelectorAll('#dayRecommendations tr.r1[data-add]').length === 4));
   check('검색 중에도 추천 아래 그룹 목록 유지', await page.evaluate(() => !!document.querySelector('#dayGroupItems [data-pg]') &&
@@ -628,12 +646,10 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     document.querySelector('#missingWear').nextElementSibling.id === 'homeRecommendationsToggle' && !document.querySelector('#homeRecommendations') &&
     document.querySelector('#homeRecommendationsToggle').getAttribute('aria-expanded') === 'false'));
   await click('#homeRecommendationsToggle');
-  check('홈 추천 펼치기: 오늘 기준 4벌', await page.evaluate(() => [...document.querySelectorAll('#homeRecommendations tr.r1[data-add]')].map((row) => row.dataset.add).join() === 'A,B,E,C' &&
+  check('홈 추천 펼치기: 오늘 기준 4벌(내일→어제 순)·방향 버튼 없음', await page.evaluate(() =>
+    [...document.querySelectorAll('#homeRecommendations tr.r1[data-add]')].map((row) => row.dataset.add).join() === 'E,F,B,C' &&
+    !document.querySelector('#homeRecommendDirection') &&
     document.querySelector('#homeRecommendationsToggle').getAttribute('aria-expanded') === 'true'));
-  await click('#homeRecommendDirection');
-  check('홈 추천 방향 전환', await page.evaluate(() => dayRecommendationOptions.direction === 'above' &&
-    [...document.querySelectorAll('#homeRecommendations tr.r1[data-add]')].map(row => row.dataset.add).join() === 'A,C,F,B'));
-  await click('#homeRecommendDirection');
   await page.screenshot({ path: path.resolve(__dirname, '../dist/home-recommendations-384.png'), fullPage: true });
   await click('#homeRecommendations [data-add="B"]');
   check('홈 추천 클릭: 오늘 날짜로 착용 입력', await page.evaluate(() => document.querySelector('#uf [name="date"]').value === todayStr()));
@@ -799,13 +815,14 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     !!document.querySelector('#dayRecommendations [data-add]') &&
     document.querySelector('#dayGroupItems .section-t').textContent.includes('계획 입력'), futureCalendar));
   await page.screenshot({ path: path.resolve(__dirname, '../dist/preview-calendar-future-empty-384.png') });
-  await click('#dayRecommendations [data-add="' + futureCalendar.itemId + '"]');
+  const futureRecId = await page.evaluate(() => document.querySelector('#dayRecommendations tr.r1[data-add]').dataset.add);
+  await click('#dayRecommendations tr.r1[data-add="' + futureRecId + '"]');
   check('미래일 추천 클릭: 선택한 날짜의 계획 입력창', await page.evaluate(({ date }) =>
     document.querySelector('#uf [name="date"]').value === date && document.querySelector('#uf [data-k="plan"]').classList.contains('on'), futureCalendar));
   await page.evaluate(() => document.querySelector('#uf').requestSubmit()); await wait(100);
   check('미래 계획 저장: 날짜기록 상단에 계획 옷 표시', await page.evaluate(({ date, itemId }) =>
     db.usage.some((u) => u.date === date && u.itemId === itemId && u.planned) &&
-    document.querySelector('#dayWear [data-wear]')?.textContent.includes('계획'), futureCalendar));
+    document.querySelector('#dayWear [data-wear]')?.textContent.includes('계획'), { date: futureCalendar.date, itemId: futureRecId }));
   await page.evaluate(() => { document.querySelector('.toast')?.remove(); });
   await page.screenshot({ path: path.resolve(__dirname, '../dist/preview-calendar-future-plan-384.png') });
   await page.goto(URL + '#/cal/' + futureCalendar.date.slice(0, 7)); await wait(100);
@@ -906,13 +923,18 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
       getComputedStyle(planBrand).textDecorationLine.includes('underline') &&
       getComputedStyle(planBrand).textDecorationColor === getComputedStyle(planDate).color;
   }));
-  check('의류 목록 3줄 표: 2줄째 Yr·3줄째 우측 작은 착용일자', await page.evaluate(() => {
+  check('의류 목록 3줄 표: 2줄째 Yr·3줄째 높이 축소·예정일 밑줄 제거·빈 3줄 생략', await page.evaluate(() => {
     const headers = [...document.querySelectorAll('.ctbl thead th')].map((th) => th.textContent);
     const r1 = document.querySelector('tr.r1[data-i="DISPLAY1"]');
     const r2 = r1?.nextElementSibling;
     const dates = r2?.querySelector('.r2-dates');
-    return headers.some((h) => h.includes('Yr')) && !!r1 && !!dates &&
+    const planEl = document.querySelector('.ctbl .r2-dates .pu');
+    const noDateR1 = document.querySelector('tr.r1[data-i="DISPLAY3"]');
+    const rowH = r1.getBoundingClientRect().height + r2.getBoundingClientRect().height;
+    return headers.some((h) => h.includes('Yr')) && !!r1 && !!dates && rowH <= 40 &&
       getComputedStyle(dates).textAlign === 'right' && dates.textContent.trim().length > 0 &&
+      !!planEl && !getComputedStyle(planEl).textDecorationLine.includes('underline') &&
+      noDateR1.classList.contains('nosub') && !noDateR1.nextElementSibling?.classList.contains('r2') &&
       document.documentElement.scrollWidth <= innerWidth;
   }));
   await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-group-3line-384.png'), fullPage: true });
@@ -920,15 +942,32 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-home-plan-384.png') });
   await page.goto(URL + '#/group/' + stripFixture.group); await wait(100);
   await click('[data-edit]'); await wait(100);
-  check('순서편집: 착용일자 표시·그룹명 숨김(그룹 이동 유지)', await page.evaluate(() => {
+  check('순서편집: 압축 카드·20×34 아이콘·첫째 줄 종류/소재/연도·둘째 줄 끝 착용일·그룹명 숨김', await page.evaluate(() => {
     const card = document.querySelector('[data-order-item="DISPLAY1"]');
     const sel = card.querySelector('[data-mg]');
+    const headSub = card.querySelector('.order-head-sub');
+    const title = card.querySelector('.order-head .title');
     const dates = card.querySelector('.order-dates');
-    return sel.options[sel.selectedIndex].textContent === '그룹 이동' && sel.options.length > 1 &&
-      !!dates && dates.textContent.trim().length > 0 && dates.textContent !== '사용일 없음';
+    const spec = card.querySelector('.order-spec');
+    const icon = card.querySelector('.chip.sm').getBoundingClientRect();
+    return card.classList.contains('order-card') && sel.options[sel.selectedIndex].textContent === '그룹 이동' && sel.options.length > 1 &&
+      !!headSub && Math.abs(headSub.getBoundingClientRect().top - title.getBoundingClientRect().top) < 6 &&
+      !!dates && !!spec && Math.abs(dates.getBoundingClientRect().top - spec.getBoundingClientRect().top) < 6 &&
+      Math.round(icon.width) === 20 && Math.round(icon.height) === 34 && card.getBoundingClientRect().height < 90;
   }));
   await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-order-edit-384.png') });
   await click('[data-edit]'); await wait(100);
+  await page.goto(URL + '#/settings'); await wait(150);
+  check('설정 속성값: Yr(구입연도) 연도별 의류 건수 표시', await page.evaluate(() => {
+    const det = document.querySelector('details[data-tf="yr"]');
+    if (!det) return false;
+    det.open = true;
+    const rows = [...det.querySelectorAll('.list-date')];
+    return det.querySelector('summary').textContent.includes('Yr (구입연도)') && rows.length > 0 &&
+      rows.every((r) => r.textContent.includes('벌'));
+  }));
+  await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-settings-yr-384.png'), fullPage: true });
+  await page.goto(URL + '#/group/' + stripFixture.group); await wait(100);
   await page.evaluate(() => {
     db.usage.push({ id: 'DISPLAY-TODAY', itemId: 'DISPLAY1', date: todayStr(), planned: false, seasonId: db.currentSeason.FW });
     render();
