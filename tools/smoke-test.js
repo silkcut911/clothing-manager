@@ -933,19 +933,19 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
       getComputedStyle(planBrand).textDecorationLine.includes('underline') &&
       getComputedStyle(planBrand).textDecorationColor === getComputedStyle(planDate).color;
   }));
-  check('의류 목록 44px 압축 표: 좌측 4열 2줄 정렬·우측 Pkt/Yr/Dates 3줄·예정일 밑줄 제거·겹침 없음', await page.evaluate(() => {
-    const headers = [...document.querySelectorAll('.ctbl thead th')].map((th) => th.textContent);
+  check('의류 목록 순수 Flexbox·Grid 표(47px): 좌측 3열 중앙·우측 3줄 균등·예정일 밑줄 제거·겹침 없음', await page.evaluate(() => {
+    const headText = document.querySelector('.ctbl thead')?.textContent || '';
     const r1 = document.querySelector('tr.r1[data-i="DISPLAY1"]');
     const dates = r1?.querySelector('.r2-dates');
     const planEl = document.querySelector('.ctbl .r2-dates .pu');
     const rowH = r1.getBoundingClientRect().height;
     const allCompact = [...document.querySelectorAll('table.ctbl tr.r1')].every((row) =>
-      !row.nextElementSibling?.classList.contains('r3') && row.getBoundingClientRect().height <= 46);
-    const hoodIdx = headers.findIndex((h) => h.includes('Hood'));
-    const padIdx = headers.findIndex((h) => h.includes('Pad'));
-    return hoodIdx > 0 && padIdx === hoodIdx + 1 &&
-      headers.some((h) => h.includes('Pkt') && h.includes('Yr') && h.includes('Dates')) &&
-      !!r1 && !!dates && rowH <= 46 && allCompact &&
+      !row.nextElementSibling?.classList.contains('r3') && row.getBoundingClientRect().height <= 49);
+    const hoodIdx = headText.indexOf('Hood');
+    const padIdx = headText.indexOf('Pad');
+    return hoodIdx > 0 && padIdx > hoodIdx &&
+      headText.includes('Pkt') && headText.includes('Yr') && headText.includes('Dates') &&
+      !!r1 && !!dates && rowH <= 49 && allCompact &&
       getComputedStyle(dates).textAlign === 'right' && dates.textContent.trim().length > 0 &&
       !!planEl && !getComputedStyle(planEl).textDecorationLine.includes('underline') &&
       document.documentElement.scrollWidth <= innerWidth;
@@ -955,7 +955,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-home-plan-384.png') });
   await page.goto(URL + '#/group/' + stripFixture.group); await wait(100);
   await click('[data-edit]'); await wait(100);
-  check('순서편집: 압축 카드·20×34 아이콘·첫째 줄 종류/소재/연도·둘째 줄 끝 착용일·그룹명 숨김', await page.evaluate(() => {
+  check('순서편집: 압축 카드·34×56 큰 아이콘·첫째 줄 종류/소재/연도·둘째 줄 끝 착용일·그룹명 숨김', await page.evaluate(() => {
     const card = document.querySelector('[data-order-item="DISPLAY1"]');
     const sel = card.querySelector('[data-mg]');
     const headSub = card.querySelector('.order-head-sub');
@@ -966,7 +966,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     return card.classList.contains('order-card') && sel.options[sel.selectedIndex].textContent === '그룹 이동' && sel.options.length > 1 &&
       !!headSub && Math.abs(headSub.getBoundingClientRect().top - title.getBoundingClientRect().top) < 6 &&
       !!dates && !!spec && Math.abs(dates.getBoundingClientRect().top - spec.getBoundingClientRect().top) < 6 &&
-      Math.round(icon.width) === 20 && Math.round(icon.height) === 34 && card.getBoundingClientRect().height < 90;
+      Math.round(icon.width) === 34 && Math.round(icon.height) === 56 && card.getBoundingClientRect().height < 90;
   }));
   await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-order-edit-384.png') });
   await click('[data-edit]'); await wait(100);
