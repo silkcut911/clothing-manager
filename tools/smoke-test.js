@@ -675,12 +675,12 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
       { id: 'HOME-TODAY-PLAN', itemId: 'D', date: todayStr(), planned: true });
     render();
   });
-  check('홈 오늘 실제·계획과 미래 계획을 메시지 위 한 카드에 표시', await page.evaluate(() => {
+  check('홈 착용 계획(오늘·미래)만 메시지 위 한 카드에 표시하고 오늘 확정은 숨김', await page.evaluate(() => {
     const section = document.querySelector('#homeWear');
     const rows = [...section.querySelectorAll('[data-wear]')];
     return document.querySelector('#app').firstElementChild === section && section.querySelectorAll('.card').length === 1 &&
-      rows[0].dataset.wear === 'HOME-TODAY-REAL' && rows[0].textContent.includes('실제착용') &&
-      rows[1].dataset.wear === 'HOME-TODAY-PLAN' && rows[1].textContent.includes('계획') &&
+      !rows.some((row) => row.dataset.wear === 'HOME-TODAY-REAL') &&
+      rows[0].dataset.wear === 'HOME-TODAY-PLAN' && rows[0].textContent.includes('계획') &&
       rows.some((row) => row.dataset.wear === 'HOME-D') && !rows.some((row) => row.dataset.wear === 'HOME-A');
   }));
   check('홈 착용 목록 384px 가로 넘침 없음', await page.evaluate(() => document.querySelector('#homeWear').scrollWidth <= innerWidth));
@@ -710,9 +710,19 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   check('홈 오늘 계획 클릭 시 오늘 날짜 확정창 직접 열림', await page.evaluate(() =>
     location.hash === '#/' && document.querySelector('#paReal')?.value === todayStr()));
   await click('#paOk');
-  check('오늘 계획 확정 후 안내 제거·실제착용 표시', await page.evaluate(() =>
+  check('오늘 계획 확정 후 안내·확정 항목 숨김(미래 계획은 유지)', await page.evaluate(() =>
     !db.usage.find((u) => u.id === 'HOME-CONFIRM').planned && !document.querySelector('#todayPlanNotice') &&
-    !document.querySelector('#missingWear') && document.querySelector('#homeWear [data-wear="HOME-CONFIRM"]').textContent.includes('실제착용')));
+    !document.querySelector('#missingWear') && !document.querySelector('#homeWear [data-wear="HOME-CONFIRM"]') &&
+    !!document.querySelector('#homeWear [data-wear="HOME-D"]')));
+  check('착용 계획이 0건이면 홈 계획 카드 자체 숨김', await page.evaluate(() => {
+    const saved = db.usage;
+    db.usage = db.usage.filter((u) => !u.planned);
+    render();
+    const hidden = !document.querySelector('#homeWear');
+    db.usage = saved;
+    render();
+    return hidden;
+  }));
   await page.evaluate(() => {
     db.usage.find((u) => u.id === 'HOME-CONFIRM').planned = true;
     db.dailyChecks.start = addDays(todayStr(), -1);
@@ -923,23 +933,19 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
       getComputedStyle(planBrand).textDecorationLine.includes('underline') &&
       getComputedStyle(planBrand).textDecorationColor === getComputedStyle(planDate).color;
   }));
-  check('의류 목록 2줄 표(X안): Hood→Pad 순서·1줄 Pkt·Yr·2줄 Model+우측 Dates·예정일 밑줄 제거·2줄 고정', await page.evaluate(() => {
+  check('의류 목록 44px 압축 표: 좌측 4열 2줄 정렬·우측 Pkt/Yr/Dates 3줄·예정일 밑줄 제거·겹침 없음', await page.evaluate(() => {
     const headers = [...document.querySelectorAll('.ctbl thead th')].map((th) => th.textContent);
     const r1 = document.querySelector('tr.r1[data-i="DISPLAY1"]');
-    const r2 = r1?.nextElementSibling;
-    const dates = r2?.querySelector('.r2-dates');
+    const dates = r1?.querySelector('.r2-dates');
     const planEl = document.querySelector('.ctbl .r2-dates .pu');
-    const rowH = r1.getBoundingClientRect().height + r2.getBoundingClientRect().height;
-    const allTwoLines = [...document.querySelectorAll('table.ctbl tr.r1')].every((row) => {
-      const next = row.nextElementSibling;
-      return next?.classList.contains('r2') && !next.nextElementSibling?.classList.contains('r3') &&
-        row.getBoundingClientRect().height <= 22 && next.getBoundingClientRect().height <= 22;
-    });
+    const rowH = r1.getBoundingClientRect().height;
+    const allCompact = [...document.querySelectorAll('table.ctbl tr.r1')].every((row) =>
+      !row.nextElementSibling?.classList.contains('r3') && row.getBoundingClientRect().height <= 46);
     const hoodIdx = headers.findIndex((h) => h.includes('Hood'));
     const padIdx = headers.findIndex((h) => h.includes('Pad'));
     return hoodIdx > 0 && padIdx === hoodIdx + 1 &&
-      headers.some((h) => h.includes('Pkt·Yr') && h.includes('Dates')) &&
-      !!r1 && !!r2 && !!dates && rowH <= 42 && allTwoLines &&
+      headers.some((h) => h.includes('Pkt') && h.includes('Yr') && h.includes('Dates')) &&
+      !!r1 && !!dates && rowH <= 46 && allCompact &&
       getComputedStyle(dates).textAlign === 'right' && dates.textContent.trim().length > 0 &&
       !!planEl && !getComputedStyle(planEl).textDecorationLine.includes('underline') &&
       document.documentElement.scrollWidth <= innerWidth;

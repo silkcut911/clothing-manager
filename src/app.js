@@ -122,22 +122,24 @@ function garmentStrip(items) {
     return `<span class="home-garment" data-garment="${esc(it.id)}" title="${esc(it.brand + ' ' + it.color)} · ${stats.cur}/${it.tg}회 · ${label}${hasPlan ? ` · 착용예정 ${stats.planned.length}건` : ''}"><i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}" aria-hidden="true"></i><span class="home-garment-brand is-${state}${hasPlan ? ' has-plan' : ''}">${esc(Array.from(it.brand || '').slice(0, 5).join(''))}</span></span>`;
   }).join('')}</div>`;
 }
-// opts: rowAttr(it, x) → 행 속성, sub(it, x) → 추천 사유 등 보조 설명(있을 때만 3번째 줄 표시), right(it, x) → 오른쪽 칸, rowClass(it, x), headRight
-// 2줄 의류 표: 1줄 Brand·Hood·Pad·Type·(Pkt Yr) / 2줄 Color·Material·Fit·(Model + 우측 Dates). Length는 아이콘 모양으로 표시
+// opts: rowAttr(it, x) → 행 속성, sub(it, x) → 추천 사유 등 보조 설명(있을 때만 아래 줄 표시), right(it, x) → 오른쪽 칸, rowClass(it, x), headRight
+// 압축 의류 표(44px): 좌측 4열은 2줄 정렬(Brand/Color · Hood/Material · Pad/Fit · Type/Model), 우측 끝은 3줄 압축(Pkt / Yr / Dates)
 function itemTable(list, { rowAttr = () => '', sub = () => '', right = () => '', rowClass = () => '', headRight = '' } = {}) {
-  let t = `<table class="ctbl"><thead><tr><th></th><th>Brand<br>Color</th><th>Hood<br>Material</th><th class="c-pad">Pad<br>Fit</th><th>Type<br>Model</th><th class="c-py">Pkt·Yr<br>Dates</th><th class="rt">${headRight}</th></tr></thead><tbody>`;
+  let t = `<table class="ctbl"><thead><tr><th></th><th>Brand<br>Color</th><th>Hood<br>Material</th><th>Pad<br>Fit</th><th>Type<br>Model</th><th class="c-py">Pkt<br>Yr<br>Dates</th><th class="rt">${headRight}</th></tr></thead><tbody>`;
   for (const x of list) {
     const it = x.it || x;
     const attr = rowAttr(it, x), cls = rowClass(it, x);
     const subHtml = sub(it, x);
     const datesHtml = itemDates(it, x.s);
-    const span = subHtml ? 3 : 2;
-    const py = [it.pocket ? `<b>${esc(it.pocket)}</b>` : '', yr2(it.yr) ? esc(yr2(it.yr)) : ''].filter(Boolean).join(' ');
-    t += `<tr class="r1 ${cls}" ${attr}><td class="cc" rowspan="${span}">${chip(it, 'xs', chipLabel(it))}</td>` +
-      `<td class="w7">${esc(it.brand) || '&nbsp;'}</td><td class="w7">${esc(it.hood) || '&nbsp;'}</td><td class="w7 c-pad">${esc(it.pad) || '&nbsp;'}</td><td class="w7">${esc(it.kind) || '&nbsp;'}</td><td class="c-py">${py || '&nbsp;'}</td>` +
+    const span = subHtml ? 2 : 1;
+    t += `<tr class="r1 ${cls}${subHtml ? ' has-sub' : ''}" ${attr}>` +
+      `<td class="cc" rowspan="${span}">${chip(it, 'xs', chipLabel(it))}</td>` +
+      `<td class="c2"><div class="l1">${esc(it.brand) || '&nbsp;'}</div><div class="l2">${esc(it.color) || '&nbsp;'}</div></td>` +
+      `<td class="c2"><div class="l1">${esc(it.hood) || '&nbsp;'}</div><div class="l2">${esc(it.material) || '&nbsp;'}</div></td>` +
+      `<td class="c2"><div class="l1">${esc(it.pad) || '&nbsp;'}</div><div class="l2">${esc(it.fit) || '&nbsp;'}</div></td>` +
+      `<td class="c2"><div class="l1">${esc(it.kind) || '&nbsp;'}</div><div class="l2">${esc(it.model) || '&nbsp;'}</div></td>` +
+      `<td class="c-py"><div class="pkt">${esc(it.pocket) || '&nbsp;'}</div><div class="yr">${esc(yr2(it.yr)) || '&nbsp;'}</div>${datesHtml ? `<div class="dts r2-dates">${datesHtml}</div>` : ''}</td>` +
       `<td class="rt" rowspan="${span}">${right(it, x)}</td></tr>` +
-      `<tr class="r2 ${cls}${subHtml ? ' has-sub' : ''}"><td>${esc(it.color) || '&nbsp;'}</td><td>${esc(it.material) || '&nbsp;'}</td><td class="c-pad">${esc(it.fit) || '&nbsp;'}</td>` +
-      `<td colspan="2"><div class="r2-row"><span class="r2-model">${esc(it.model) || '&nbsp;'}</span>${datesHtml ? `<span class="dts r2-dates">${datesHtml}</span>` : ''}</div></td></tr>` +
       (subHtml ? `<tr class="r3 ${cls}"><td colspan="5"><div class="r3-sub">${subHtml}</div></td></tr>` : '');
   }
   return t + '</tbody></table>';
@@ -370,10 +372,9 @@ function planAction(uid) {
 }
 // 빨간 예정일을 누르면 어느 화면에서든 예정일 창 (행/카드 이동보다 먼저 처리)
 document.addEventListener('click', (e) => {
-  const subRow = e.target.closest('tr.r2,tr.r3');
+  const subRow = e.target.closest('tr.r3');
   if (subRow && !e.target.closest('[data-pu],button,a')) {
-    const r1 = subRow.classList.contains('r3') ? subRow.previousElementSibling?.previousElementSibling : subRow.previousElementSibling;
-    r1?.click();
+    subRow.previousElementSibling?.click();
     return;
   }
   const p = e.target.closest('[data-pu]');
@@ -477,13 +478,15 @@ function viewHome() {
   const allItems = db.items.filter((i) => i.type === type && itemStateInfo(db, i).visible);
   const tot = groupStats(db, allItems);
   const prog = seasonProgress(db, type, tot.tg);
-  // 오늘 착용·전체 계획을 안내 메시지보다 먼저 표시한다.
+  // 미확정 착용 계획(오늘·미래·지난 계획)만 안내 메시지보다 먼저 표시한다. 오늘 확정된 실제착용과 빈 카드는 숨긴다.
   const today = todayStr();
-  const wearing = db.usage.filter((u) => itemById(u.itemId)?.type === type && (u.planned || u.date === today))
-    .sort((a, b) => (b.date === today) - (a.date === today) || a.date.localeCompare(b.date) || Number(a.planned) - Number(b.planned));
-  const due = wearing.filter((u) => u.planned && u.date < today).length;
-  const todayPlanned = wearing.some((u) => u.planned && u.date === today);
-  let h = `<section id="homeWear"><div class="section-t home-wear-title"><span class="grow">오늘의 옷 · 착용 계획</span>${todayPlanned ? '<span class="muted" id="todayPlanNotice">오늘 옷 눌러 확정</span>' : ''}${due ? ` <span class="badge b-plan">지난 계획 ${due}건 확인</span>` : ''}</div>${wearListHtml(wearing, '오늘 착용한 옷과 착용 계획이 없습니다.', true)}</section>`;
+  const wearing = db.usage.filter((u) => itemById(u.itemId)?.type === type && u.planned)
+    .sort((a, b) => (b.date === today) - (a.date === today) || a.date.localeCompare(b.date));
+  const due = wearing.filter((u) => u.date < today).length;
+  const todayPlanned = wearing.some((u) => u.date === today);
+  let h = wearing.length
+    ? `<section id="homeWear"><div class="section-t home-wear-title"><span class="grow">착용 계획</span>${todayPlanned ? '<span class="muted" id="todayPlanNotice">오늘 옷 눌러 확정</span>' : ''}${due ? ` <span class="badge b-plan">지난 계획 ${due}건 확인</span>` : ''}</div>${wearListHtml(wearing, '', true)}</section>`
+    : '';
   h += banners('top');
   const missing = missingWearDays(db);
   if (missing.length) h += `<div class="missing-wear" id="missingWear" role="link" tabindex="0" aria-label="착용정보 미입력 ${missing.length}일. 가장 최근 미입력 날짜 입력"><span id="missingWearText"></span></div>`;
