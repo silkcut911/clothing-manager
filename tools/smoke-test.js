@@ -923,18 +923,25 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
       getComputedStyle(planBrand).textDecorationLine.includes('underline') &&
       getComputedStyle(planBrand).textDecorationColor === getComputedStyle(planDate).color;
   }));
-  check('의류 목록 3줄 표: 2줄째 Yr·3줄째 높이 축소·예정일 밑줄 제거·빈 3줄 생략', await page.evaluate(() => {
+  check('의류 목록 2줄 표(X안): Hood→Pad 순서·1줄 Pkt·Yr·2줄 Model+우측 Dates·예정일 밑줄 제거·2줄 고정', await page.evaluate(() => {
     const headers = [...document.querySelectorAll('.ctbl thead th')].map((th) => th.textContent);
     const r1 = document.querySelector('tr.r1[data-i="DISPLAY1"]');
     const r2 = r1?.nextElementSibling;
     const dates = r2?.querySelector('.r2-dates');
     const planEl = document.querySelector('.ctbl .r2-dates .pu');
-    const noDateR1 = document.querySelector('tr.r1[data-i="DISPLAY3"]');
     const rowH = r1.getBoundingClientRect().height + r2.getBoundingClientRect().height;
-    return headers.some((h) => h.includes('Yr')) && !!r1 && !!dates && rowH <= 40 &&
+    const allTwoLines = [...document.querySelectorAll('table.ctbl tr.r1')].every((row) => {
+      const next = row.nextElementSibling;
+      return next?.classList.contains('r2') && !next.nextElementSibling?.classList.contains('r3') &&
+        row.getBoundingClientRect().height <= 22 && next.getBoundingClientRect().height <= 22;
+    });
+    const hoodIdx = headers.findIndex((h) => h.includes('Hood'));
+    const padIdx = headers.findIndex((h) => h.includes('Pad'));
+    return hoodIdx > 0 && padIdx === hoodIdx + 1 &&
+      headers.some((h) => h.includes('Pkt·Yr') && h.includes('Dates')) &&
+      !!r1 && !!r2 && !!dates && rowH <= 42 && allTwoLines &&
       getComputedStyle(dates).textAlign === 'right' && dates.textContent.trim().length > 0 &&
       !!planEl && !getComputedStyle(planEl).textDecorationLine.includes('underline') &&
-      noDateR1.classList.contains('nosub') && !noDateR1.nextElementSibling?.classList.contains('r2') &&
       document.documentElement.scrollWidth <= innerWidth;
   }));
   await page.screenshot({ path: path.resolve(__dirname, '../dist/confirm-group-3line-384.png'), fullPage: true });

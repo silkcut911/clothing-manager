@@ -9,12 +9,12 @@ moveModels(db); // Hood 칸에 있던 모델명(Viewforth·Powell·Pea Coat·Pac
 normalizeSeasons(db);
 pruneOld(); // 5년이 지난 기록·시즌 정리
 relinkSeasons(db); // 사용일의 시즌을 날짜로 (FW 8월~다음 해 6월, SS 3월~11월)
-// 테스트용 1회 수정: 2026-10-05 사용기록을 착용예정으로 (요청 2026-11-05)
+// 초기 데이터 호환 1회 보정: 2026-10-05 사용기록을 착용예정으로 표시
 if (!db.meta.fix1005) {
   db.usage.forEach((u) => { if (u.date === '2026-10-05') u.planned = true; });
   db.meta.fix1005 = true;
 }
-// SS 2026(종료, 최종본 포함)·SS 2027(준비중) 추가: 출력물 사진 기준, 한 번만 (요청 2026-11-05). SS 옷이 이미 있으면 건너뜀
+// SS 초기 데이터(SS 2026 종료·최종본, SS 2027 준비중) 1회 추가. SS 의류가 이미 있으면 건너뜀
 if (!db.meta.ss2026) {
   if (!db.items.some((i) => i.type === 'SS'))
     addSeedSS(db, () => finalsOf('SS').some((f) => f.seasonId === 'SS2026') || addSnap(makeSnap('SS', 'final', { name: 'SS 2026 최종본', baseDate: '2026-09-30', seasonId: 'SS2026' })));

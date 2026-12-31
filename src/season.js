@@ -22,8 +22,6 @@ function migrateStateSnapshots() {
   } catch (e) { /* 읽을 수 없는 기존 백업은 덮어쓰지 않는다. */ }
 }
 const seasonById = (id) => db.seasons.find((s) => s.id === id);
-// 종료된 시즌의 실제 기록 (잠그지 않음: 고치면 그 시즌 최종본에도 반영 — syncFinal)
-const isPastRec = (u) => !u.planned && seasonById(u.seasonId)?.status === 'ended';
 // 최종본: 그 구분의 종료된 시즌들, 최근 시즌부터
 const finalsOf = (type) => loadSnaps().filter((x) => x.type === type && x.kind === 'final').sort((a, b) => (b.seasonStart || '').localeCompare(a.seasonStart || ''));
 

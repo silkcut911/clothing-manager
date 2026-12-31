@@ -94,12 +94,6 @@ const itemSub = (it) => [it.kind, it.material, yr2(it.yr)].filter(Boolean).map(e
 // 의류를 구별할 수 있도록 모든 속성을 한 줄로
 const specLine = (it) => [it.kind, it.hood, it.length, it.fit, it.pad, it.pocket, it.material, yr2(it.yr)]
   .filter(Boolean).map(esc).join(' · ');
-// 말하듯 읽히는 한 줄 이름: "Barbour Black Hdn hd medium-length lined safary"
-// 의류 목록 표: 4칸 × 2줄(윗줄/아랫줄)로 항목마다 위치와 굵기 고정 (Brand·종류만 굵게), 빈 값도 자리 유지.
-// 칸 폭은 표가 내용에 맞춰 정하므로 단어 중간에서 줄이 바뀌지 않음
-// 1줄(굵게): Brand · Pad · Hood · Type · Pocket / 2줄: 색상 · Fit · Material · 모델명 · Yr / 3줄: 우측에 작게 착용일
-// (Length는 카드에서 숨김 — 옷 그림 모양으로 보이고, 상세·전체표·엑셀에는 있음)
-const COLS = [[['brand', 'Brand', 1], ['color', 'Color']], [['pad', 'Pad', 1], ['fit', 'Fit']], [['hood', 'Hood', 1], ['material', 'Material']], [['kind', 'Type', 1], ['model', 'Model']], [['pocket', 'Pocket'], ['yr', 'Yr']]];
 // 사용일 짧게: 같은 달이면 월은 처음 한 번만 (9/16,21 · 9/30,10/1,6). 예정일은 빨간색, 누르면 예정일 창
 function shortDates(list) {
   let pm = '';
@@ -108,12 +102,9 @@ function shortDates(list) {
     const t = (m === pm ? '' : Number(m) + '/') + Number(u.date.slice(8));
     pm = m;
     return u.planned ? `<span class="pl pu" data-pu="${u.id}">${t}${u.date <= todayStr() ? '!' : ''}</span>` : t;
-  }).join(',<wbr>'); // 칸이 모자랄 때만 쉼표 뒤에서 줄바꿈
+  }).join(',<wbr>');
 }
 const itemDates = (it, s = itemStats(db, it)) => shortDates([...s.used, ...s.planned].sort((a, b) => a.date.localeCompare(b.date)));
-const cellHtml = (it, k) => (k === 'dates' ? itemDates(it) : k === 'yr' ? esc(yr2(it.yr)) : esc(it[k] || ''));
-// 한 줄로 유지하는 항목 (Brand·색상·Pad·소재·사용일은 칸이 모자라면 줄바꿈)
-const NOWRAP = new Set(['fit', 'hood', 'length', 'kind', 'pocket', 'model', 'yr']);
 // 색 상자 안 표시: N(New), Ex(처분예정), Off(비활성)
 const chipLabel = (it) => (!it.active ? 'Off' : it.nx === 'Ex' ? 'Ex' : it.nx === 'New' ? 'N' : '');
 // 홈과 그룹 상세 상단에서 같은 크기·브랜드 상태 표시를 사용한다.
@@ -131,18 +122,23 @@ function garmentStrip(items) {
     return `<span class="home-garment" data-garment="${esc(it.id)}" title="${esc(it.brand + ' ' + it.color)} · ${stats.cur}/${it.tg}회 · ${label}${hasPlan ? ` · 착용예정 ${stats.planned.length}건` : ''}"><i class="shp shp-${shapeOf(it)}" style="${chipStyle(it)}" aria-hidden="true"></i><span class="home-garment-brand is-${state}${hasPlan ? ' has-plan' : ''}">${esc(Array.from(it.brand || '').slice(0, 5).join(''))}</span></span>`;
   }).join('')}</div>`;
 }
-// opts: rowAttr(it, x) → 행 속성, sub(it, x) → 3번째 줄 왼쪽 보조 설명, right(it, x) → 오른쪽 칸, rowClass(it, x), headRight
+// opts: rowAttr(it, x) → 행 속성, sub(it, x) → 추천 사유 등 보조 설명(있을 때만 3번째 줄 표시), right(it, x) → 오른쪽 칸, rowClass(it, x), headRight
+// 2줄 의류 표: 1줄 Brand·Hood·Pad·Type·(Pkt Yr) / 2줄 Color·Material·Fit·(Model + 우측 Dates). Length는 아이콘 모양으로 표시
 function itemTable(list, { rowAttr = () => '', sub = () => '', right = () => '', rowClass = () => '', headRight = '' } = {}) {
-  let t = `<table class="ctbl"><thead><tr><th></th>${COLS.map((pair) => `<th>${pair.map(([, l]) => l).join('<br>')}</th>`).join('')}<th class="rt">${headRight}</th></tr></thead><tbody>`;
+  let t = `<table class="ctbl"><thead><tr><th></th><th>Brand<br>Color</th><th>Hood<br>Material</th><th class="c-pad">Pad<br>Fit</th><th>Type<br>Model</th><th class="c-py">Pkt·Yr<br>Dates</th><th class="rt">${headRight}</th></tr></thead><tbody>`;
   for (const x of list) {
     const it = x.it || x;
     const attr = rowAttr(it, x), cls = rowClass(it, x);
     const subHtml = sub(it, x);
     const datesHtml = itemDates(it, x.s);
-    const hasR2 = !!(subHtml || datesHtml);
-    const span = hasR2 ? ' rowspan="2"' : '';
-    t += `<tr class="r1 ${cls}${hasR2 ? '' : ' nosub'}" ${attr}><td class="cc"${span}>${chip(it, 'xs', chipLabel(it))}</td>${COLS.map((pair) => `<td>${pair.map(([k, , b]) => `<div class="${b ? 'w7' : ''}${NOWRAP.has(k) ? ' nw' : ''}">${cellHtml(it, k) || '&nbsp;'}</div>`).join('')}</td>`).join('')}<td class="rt"${span}>${right(it, x)}</td></tr>` +
-      (hasR2 ? `<tr class="r2 ${cls}"><td colspan="${COLS.length}"><div class="r2-row">${subHtml ? `<span class="r2-sub">${subHtml}</span>` : ''}${datesHtml ? `<span class="dts r2-dates">${datesHtml}</span>` : ''}</div></td></tr>` : '');
+    const span = subHtml ? 3 : 2;
+    const py = [it.pocket ? `<b>${esc(it.pocket)}</b>` : '', yr2(it.yr) ? esc(yr2(it.yr)) : ''].filter(Boolean).join(' ');
+    t += `<tr class="r1 ${cls}" ${attr}><td class="cc" rowspan="${span}">${chip(it, 'xs', chipLabel(it))}</td>` +
+      `<td class="w7">${esc(it.brand) || '&nbsp;'}</td><td class="w7">${esc(it.hood) || '&nbsp;'}</td><td class="w7 c-pad">${esc(it.pad) || '&nbsp;'}</td><td class="w7">${esc(it.kind) || '&nbsp;'}</td><td class="c-py">${py || '&nbsp;'}</td>` +
+      `<td class="rt" rowspan="${span}">${right(it, x)}</td></tr>` +
+      `<tr class="r2 ${cls}${subHtml ? ' has-sub' : ''}"><td>${esc(it.color) || '&nbsp;'}</td><td>${esc(it.material) || '&nbsp;'}</td><td class="c-pad">${esc(it.fit) || '&nbsp;'}</td>` +
+      `<td colspan="2"><div class="r2-row"><span class="r2-model">${esc(it.model) || '&nbsp;'}</span>${datesHtml ? `<span class="dts r2-dates">${datesHtml}</span>` : ''}</div></td></tr>` +
+      (subHtml ? `<tr class="r3 ${cls}"><td colspan="5"><div class="r3-sub">${subHtml}</div></td></tr>` : '');
   }
   return t + '</tbody></table>';
 }
@@ -374,8 +370,12 @@ function planAction(uid) {
 }
 // 빨간 예정일을 누르면 어느 화면에서든 예정일 창 (행/카드 이동보다 먼저 처리)
 document.addEventListener('click', (e) => {
-  const r2 = e.target.closest('tr.r2');
-  if (r2 && !e.target.closest('[data-pu],button,a')) { r2.previousElementSibling?.click(); return; }
+  const subRow = e.target.closest('tr.r2,tr.r3');
+  if (subRow && !e.target.closest('[data-pu],button,a')) {
+    const r1 = subRow.classList.contains('r3') ? subRow.previousElementSibling?.previousElementSibling : subRow.previousElementSibling;
+    r1?.click();
+    return;
+  }
   const p = e.target.closest('[data-pu]');
   if (!p) return;
   e.preventDefault(); e.stopPropagation();
@@ -470,7 +470,7 @@ function wearListHtml(records, empty = '등록된 옷이 없습니다.', confirm
   }).join('') : `<div class="muted">${empty}</div>`}</div>`;
 }
 function viewHome() {
-  setTop({ title: 'Silk Wardrobe', seg: true, brand: true }); // 앱 이름: 대문자 + 넓은 자간(사용자 결정 C안)
+  setTop({ title: 'Silk Wardrobe', seg: true, brand: true }); // 앱 이름: 대문자 + 넓은 자간
   setNav('home');
   const type = db.viewType;
   const groups = typeGroups(type);
@@ -1439,8 +1439,8 @@ function importXlsx() {
       nd.viewType = db.viewType;
       nd.meta.lastBackup = db.meta.lastBackup;
       nd.meta.lastExportName = db.meta.lastExportName;
-      normalizeGroups(nd); // 예전 엑셀의 줄임말 그룹명도 원어로
-      moveModels(nd); // 예전 엑셀은 Hood 칸에 모델명이 있음
+      normalizeGroups(nd); // 구형 엑셀의 줄임말 그룹명 호환
+      moveModels(nd); // 구형 엑셀의 Hood 칸 모델명 호환
       relinkSeasons(nd);
       db = nd;
       if (finals.length) { const keep = loadSnaps().filter((x) => !finals.some((f) => f.id === x.id)); saveSnaps([...keep, ...finals]); }

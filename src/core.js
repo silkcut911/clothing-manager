@@ -31,7 +31,7 @@ function itemPhotoInfo(data) {
   return null;
 }
 
-// 날짜별 착용 확인은 FW/SS 공통. 예전 데이터에는 도입일을 한 번만 설정한다.
+// 날짜별 착용 확인은 FW/SS 공통. 구형 데이터에는 시작일을 오늘로 한 번 설정한다.
 const validDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s;
 function normalizeDailyChecks(db, today = todayStr()) {
   const old = db.dailyChecks || {};
@@ -53,7 +53,7 @@ function missingWearDays(db, today = todayStr()) {
   return missing;
 }
 
-// 시즌 상태: active(진행중) / ready(준비중) / ended(종료, 잠김). 상태가 없던 예전 데이터는 현재 시즌만 진행중
+// 시즌 상태: active(진행중) / ready(준비중) / ended(종료). 상태가 없는 구형 데이터는 현재 시즌만 진행중
 const SEASON_STATUS = { active: '진행중', ready: '준비중', ended: '종료' };
 function normalizeSeasons(db) {
   for (const s of db.seasons) if (!SEASON_STATUS[s.status]) s.status = db.currentSeason[s.type] === s.id ? 'active' : 'ended';
@@ -108,7 +108,7 @@ function normalizeSeasonTargets(db) {
 }
 
 // 그룹 기온: 최저/최고 두 칸 → 한 칸(기온 · 추천월 자유 입력)
-// 예전 줄임말 그룹명 → 원어 (이름이 정확히 같을 때만, 사용자 결정 2026-11-05)
+// 구형 줄임말 그룹명 → 원어 (이름이 정확히 같을 때만)
 const GROUP_NAMES = {
   'Extra-Hv': 'Extra Heavy Weight', 'Hv-Wt': 'Heavy Weight', 'Mid-Wt': 'Mid Weight',
   'Wt.Qlt.Lt': 'Waterproof/Quilted/Light Weight', 'Trch': 'Trench Coat',
@@ -121,7 +121,7 @@ function normalizeGroups(db) {
   }
 }
 
-// 사용일을 세는 기간 (고정, 사용자 결정 2026-11-05): FW = 그해 8/1 ~ 다음 해 6/30, SS = 그해 3/1 ~ 11/30
+// 사용일 고정 집계 기간: FW = 그해 8/1 ~ 다음 해 6/30, SS = 그해 3/1 ~ 11/30
 // 화면의 시즌 기간(start~end)은 경과율·예상 횟수에만 쓰고, 사용일이 어느 시즌인지는 옷의 구분 + 날짜로 정한다
 const WINDOW_TEXT = { FW: '8월 ~ 다음 해 6월', SS: '3월 ~ 11월' };
 function countWindow(type, year) {
@@ -194,7 +194,7 @@ function seasonProgress(db, type, totalTg, today = todayStr()) {
 }
 
 // ---------- 옷 그림의 목 모양 ----------
-// Hood 값마다 그림의 목 모양(hood 후드 / collar 칼라 / plain 일반)을 db.neck 에 둔다. 설정 → 속성 값 → Hood 에서 고름(사용자 결정 2026-11-06).
+// Hood 값마다 그림의 목 모양(hood 후드 / collar 칼라 / plain 일반)을 db.neck 에 둔다. 설정 → 속성 값 → Hood 에서 선택한다.
 // 목록에 없는 값은 일반. 키는 소문자. 처음 값(db.neck 이 없을 때만 채움):
 const NECK_DEFAULT = { 'hood': 'hood', 'fur hood': 'hood', 'lttrd z hd': 'hood', 'shirt cllr': 'collar', 'cord. cllr': 'collar', 'suit': 'collar' };
 const NECK_NAME = { hood: '후드', collar: '칼라', plain: '일반' };
@@ -202,7 +202,7 @@ const neckKey = (v) => String(v || '').trim().toLowerCase();
 function ensureNeck(db) { if (!db.neck) db.neck = { ...NECK_DEFAULT }; }
 
 // ---------- 모델명 ----------
-// 예전에는 모델명·특징 일부가 Hood 칸에 들어가 있었음 → 모델명 칸으로 옮김(사용자 결정 2026-11-06).
+// Hood 칸에 들어간 모델명·특징 일부를 모델명 칸으로 옮긴다(구형 데이터 호환).
 // 칼라 모양(High Neck 등)과 Suit는 Hood에 남김. 모델명이 이미 있으면 건드리지 않음(여러 번 실행해도 같음)
 const HOOD_TO_MODEL = ['viewforth', 'powell', 'pea coat', 'packable', 'waist tied'];
 function moveModels(db) {
@@ -225,7 +225,7 @@ const ITEM_COLS = [
 ];
 
 // ---------- 표기 정리 (줄임말 통일, 단어마다 첫 글자 대문자) ----------
-// 예전 표기(줄임/풀어쓴 말, 소문자로 비교) → 현재 표기
+// 비표준·구형 표기(소문자 비교) → 표준 표기
 const TERMS = {
   brand: { 'barbour int.': 'Barbour I.', 'barbour international': 'Barbour I.', 'barbour intn.': 'Barbour I.', 'u+j': 'Uniqlo +J', 'brooksbrothers': 'Brooks B.', 'parajumpers': 'Parajumprs' },
   color: { 'hthrd sky blue': 'Hthr. Sky Blue', 'heathered sky blue': 'Hthr. Sky Blue', 'hthrd navy': 'Hthr. Navy', 'heathered navy': 'Hthr. Navy', 'charcoal(navy)': 'Chrcl Navy', 'charcoal navy': 'Chrcl Navy' },
@@ -418,7 +418,7 @@ function workbookToDb(XLSX, wb) {
 
   const groups = rows('그룹').map((r) => ({
     id: str(r['ID']), type: str(r['시즌구분']) || 'FW', name: str(r['그룹명']), order: num(r['순서']),
-    // 예전 백업은 최저/최고기온 두 칸
+    // 구형 백업은 최저/최고기온 두 칸 호환
     temp: '기온·추천월' in r ? str(r['기온·추천월']) : r['최저기온'] !== '' && r['최저기온'] != null ? `${r['최저기온']} ~ ${r['최고기온']}℃` : '',
   })).filter((g) => g.id);
 
@@ -426,7 +426,7 @@ function workbookToDb(XLSX, wb) {
 
   const items = rows('의류목록').map((r) => {
     const it = {};
-    for (const [h, k] of ITEM_COLS) if (k) it[k] = str(r[h] ?? (h === 'Color' ? r['색상'] : undefined)); // 예전 엑셀은 '색상' 열
+    for (const [h, k] of ITEM_COLS) if (k) it[k] = str(r[h] ?? (h === 'Color' ? r['색상'] : undefined)); // 구형 엑셀 '색상' 열 호환
     it.active = it.active.toUpperCase() !== 'N';
     it.tg = num(it.tg);
     it.order = num(it.order, null);
@@ -434,7 +434,7 @@ function workbookToDb(XLSX, wb) {
     it.type = it.type || 'FW';
     return it;
   }).filter((i) => i.id);
-  // 사진 시트 없는 예전 백업은 사진 필드 없이 그대로 불러온다.
+  // 사진 시트 없는 구형 백업은 사진 필드 없이 그대로 불러온다.
   if (wb.Sheets['의류사진']) {
     const byId = new Map(items.map((it) => [it.id, it]));
     for (const r of rows('의류사진')) {
@@ -459,7 +459,7 @@ function workbookToDb(XLSX, wb) {
   normalizeOrder({ items });
 
   const ids = new Set(items.map((i) => i.id));
-  // 사용기록FW·사용기록SS 두 시트 (예전 백업은 '사용기록' 한 시트)
+  // 사용기록FW·사용기록SS 두 시트 (구형 백업의 '사용기록' 단일 시트 호환)
   const usageSheets = ['사용기록FW', '사용기록SS'].filter((n) => wb.Sheets[n]);
   const usage = (usageSheets.length ? usageSheets : ['사용기록']).flatMap((n) => rows(n)).map((r) => ({
     id: str(r['기록ID']), date: cellDate(r['사용일']), itemId: str(r['의류ID']),
@@ -476,9 +476,9 @@ function workbookToDb(XLSX, wb) {
   // 의류목록에 있지만 색상 시트에 없는 색은 회색으로 추가
   for (const it of items) if (it.color && !colors.find((c) => c.name === it.color)) colors.push({ name: it.color, hex: '#888888' });
 
-  // 속성값 시트는 없어도 됨 (예전 백업) → 의류에 쓰인 값으로 채움
+  // 속성값 시트가 없는 구형 백업도 호환 → 의류에 쓰인 값으로 채움
   const terms = {};
-  let neck = null; // 예전 엑셀(그림 열 없음)이면 처음 값
+  let neck = null; // 그림 열 없는 구형 엑셀은 기본값 적용
   if (wb.Sheets['속성값']) for (const r of rows('속성값')) {
     const f = str(r['항목']), v = str(r['값']), pic = str(r['그림']);
     if (TERM_FIELDS.includes(f) && v) (terms[f] ||= []).push(v);
