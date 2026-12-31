@@ -235,27 +235,31 @@ table.ctbl { display: block; width: 100%; border-collapse: collapse; font-size: 
 .ctbl tbody tr.r3 td { display: block; padding: 0; }
 .ctbl .r3-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctbl th, .ctbl td { display: block; padding: 0; border: 0; }
-.ctbl th.c-cc, .ctbl td.cc { flex: 0 0 34px; display: flex; align-items: center; justify-content: center; }
+.ctbl th.c-cc, .ctbl td.cc { flex: 0 0 30px; display: flex; align-items: center; justify-content: center; }
 .ctbl .chip.xs { width: 22px; height: 34px; font-size: 9px; align-items: center; padding-top: 0; }
-.ctbl th.c-mid, .ctbl td.c-mid { flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; gap: 5px; padding: 0 9px 0 2px; }
-.ctbl .fg-left3 { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1.10fr) minmax(0, 1.02fr); column-gap: 4px; align-items: center; }
-.ctbl .fg-col { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; text-align: left; }
-.ctbl .fg-col .l1 { font-weight: 700; color: var(--text); font-size: 11px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: clip; }
-.ctbl .fg-col .l2 { color: var(--sub); font-size: 10.5px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: clip; }
-.ctbl .fg-right2 { flex: 0 0 92px; display: flex; flex-direction: column; justify-content: space-between; padding: 4px 0; min-width: 0; }
-.ctbl .fg-r2-line { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; min-width: 0; }
-.ctbl .fg-type { font-weight: 700; color: var(--text); font-size: 11px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: clip; }
-.ctbl .fg-model { color: var(--sub); font-size: 10.5px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: clip; }
-.ctbl .fg-pkt { flex: none; font-weight: 600; color: var(--text); font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ctbl .fg-yr { flex: none; color: var(--sub); font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ctbl .r2-dates { color: var(--sub); font-size: 9.5px; line-height: 1; letter-spacing: -.2px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.ctbl th.c-mid, .ctbl td.c-mid { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1.30fr) minmax(0, 1.12fr) minmax(0, 1.12fr) minmax(0, 1.24fr) 25px; column-gap: 3px; padding: 3px 9px 3px 1px; align-items: center; }
+.ctbl thead th.c-mid { grid-template-rows: auto auto auto; row-gap: 1px; padding: 0 9px 0 1px; }
+.ctbl tbody td.c-mid { grid-template-rows: repeat(3, 1fr); }
+.ctbl .g5-col { grid-row: 1 / 4; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; text-align: left; }
+.ctbl .g5-c1 { grid-column: 1; }
+.ctbl .g5-c2 { grid-column: 2; }
+.ctbl .g5-c3 { grid-column: 3; }
+.ctbl thead .g5-col { gap: 1px; }
+.ctbl .g5-col .l1 { font-weight: 700; color: var(--text); font-size: 11px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.ctbl .g5-col .l2 { color: var(--sub); font-size: 10.5px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.ctbl .g5-type { grid-column: 4; grid-row: 1; min-width: 0; font-weight: 700; color: var(--text); font-size: 11px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: clip; text-align: left; }
+.ctbl .g5-model { grid-column: 4; grid-row: 2; min-width: 0; color: var(--sub); font-size: 10.5px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: clip; text-align: left; }
+.ctbl .g5-pkt { grid-column: 5; grid-row: 1; min-width: 0; font-weight: 600; color: var(--text); font-size: 9px; line-height: 1; letter-spacing: -.4px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
+.ctbl .g5-yr { grid-column: 5; grid-row: 2; min-width: 0; color: var(--sub); font-size: 9px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
+.ctbl .r2-dates { grid-column: 4 / 6; grid-row: 3; min-width: 0; color: var(--sub); font-size: 9px; line-height: 1; letter-spacing: -.25px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: clip; }
 .ctbl .r2-dates .pu { text-decoration: none; padding: 0; line-height: 1; }
-.ctbl thead .fg-right2 { padding: 0; gap: 1px; }
-.ctbl thead .fg-col { gap: 1px; }
-.ctbl th.rt { flex: 0 0 53px; display: flex; align-items: center; justify-content: center; }
-.ctbl td.rt { flex: 0 0 53px; display: flex; align-items: center; justify-content: flex-end; padding: 0 4px 0 0; white-space: nowrap; }
+.ctbl thead .g5-type, .ctbl thead .g5-model, .ctbl thead .g5-pkt, .ctbl thead .g5-yr, .ctbl thead .r2-dates { font-weight: 600; color: var(--sub); font-size: 9.5px; line-height: 1.15; }
+.ctbl thead .g5-pkt, .ctbl thead .g5-yr { text-align: center; }
+.ctbl thead .r2-dates { text-align: right; }
+.ctbl th.rt { flex: 0 0 50px; display: flex; align-items: center; justify-content: center; }
+.ctbl td.rt { flex: 0 0 50px; display: flex; align-items: center; justify-content: flex-end; padding: 0 3px 0 0; white-space: nowrap; }
 .ctbl td.rt .wear { width: 28px; height: 26px; font-size: 16px; margin: 0 auto; }
-.ctbl .rtw { display: flex; align-items: center; justify-content: flex-end; gap: 3px; }
+.ctbl .rtw { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 .ctbl .cnt.ach { background: var(--achieved-bg); color: #fff; border-radius: 4px; }
 .ctbl .cnt.ach .muted { color: #fff; }
 .ctbl .cnt.is-exceeded { background: var(--exceeded-bg); }
@@ -324,7 +328,7 @@ details.terms summary { cursor: pointer; padding: 4px 0; }
 .seg2 button { white-space: nowrap; }
 /* 폰 화면(400px 이하, 갤럭시 S25 등): 표 카드 폭을 넓히고 우측 버튼 크기를 조정 */
 @media (max-width: 400px) {
-  .clist { margin-left: -4px; margin-right: -4px; border-radius: 10px; }
+  .clist { margin-left: -10px; margin-right: -10px; border-radius: 8px; }
   .ctbl td.rt .wear { width: 22px; height: 26px; font-size: 15px; }
   .ctbl .rtw .wear-sp { width: 22px; }
   .ctbl .cnt { font-size: 12px; padding: 1px 3px; }

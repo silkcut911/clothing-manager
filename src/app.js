@@ -123,12 +123,12 @@ function garmentStrip(items) {
   }).join('')}</div>`;
 }
 // opts: rowAttr(it, x) → 행 속성, sub(it, x) → 추천 사유 등 보조 설명(있을 때만 아래 줄 표시), right(it, x) → 오른쪽 칸, rowClass(it, x), headRight
-// 순수 Flexbox·Grid 의류 표(47px): 좌측 3열은 2줄 중앙 정렬(Brand/Color · Hood/Material · Pad/Fit), 우측 2열 블록은 3줄 균등 분배(Type·Pkt / Model·Yr / Dates)
+// 순수 Flexbox·5열 3행 CSS Grid 의류 표(47px): 좌측 3열 2줄 세로 중앙, 4열(Type/Model) 1~2행, 5열(Pkt/Yr) 25px 중앙, 3행 Dates만 4~5열 우측→좌측 확장
 function itemTable(list, { rowAttr = () => '', sub = () => '', right = () => '', rowClass = () => '', headRight = '' } = {}) {
   let t = `<table class="ctbl"><thead><tr>` +
     `<th class="c-cc"></th>` +
-    `<th class="c-mid"><div class="fg-left3"><div class="fg-col"><div>Brand</div><div>Color</div></div><div class="fg-col"><div>Hood</div><div>Material</div></div><div class="fg-col"><div>Pad</div><div>Fit</div></div></div>` +
-    `<div class="fg-right2"><div class="fg-r2-line"><div>Type</div><div>Pkt</div></div><div class="fg-r2-line"><div>Model</div><div>Yr</div></div><div style="text-align:right">Dates</div></div></th>` +
+    `<th class="c-mid"><div class="g5-col g5-c1"><div>Brand</div><div>Color</div></div><div class="g5-col g5-c2"><div>Hood</div><div>Material</div></div><div class="g5-col g5-c3"><div>Pad</div><div>Fit</div></div>` +
+    `<div class="g5-type">Type</div><div class="g5-model">Model</div><div class="g5-pkt">Pkt</div><div class="g5-yr">Yr</div><div class="r2-dates">Dates</div></th>` +
     `<th class="rt">${headRight}</th></tr></thead><tbody>`;
   for (const x of list) {
     const it = x.it || x;
@@ -137,15 +137,16 @@ function itemTable(list, { rowAttr = () => '', sub = () => '', right = () => '',
     const datesHtml = itemDates(it, x.s);
     t += `<tr class="r1 ${cls}${subHtml ? ' has-sub' : ''}" ${attr}>` +
       `<td class="cc">${chip(it, 'xs', chipLabel(it))}</td>` +
-      `<td class="c-mid"><div class="fg-left3">` +
-      `<div class="fg-col"><div class="l1">${esc(it.brand) || '&nbsp;'}</div><div class="l2">${esc(it.color) || '&nbsp;'}</div></div>` +
-      `<div class="fg-col"><div class="l1">${esc(it.hood) || '&nbsp;'}</div><div class="l2">${esc(it.material) || '&nbsp;'}</div></div>` +
-      `<div class="fg-col"><div class="l1">${esc(it.pad) || '&nbsp;'}</div><div class="l2">${esc(it.fit) || '&nbsp;'}</div></div>` +
-      `</div><div class="fg-right2">` +
-      `<div class="fg-r2-line"><span class="fg-type">${esc(it.kind) || '&nbsp;'}</span><span class="fg-pkt">${esc(it.pocket) || '&nbsp;'}</span></div>` +
-      `<div class="fg-r2-line"><span class="fg-model">${esc(it.model) || '&nbsp;'}</span><span class="fg-yr">${esc(yr2(it.yr)) || '&nbsp;'}</span></div>` +
+      `<td class="c-mid">` +
+      `<div class="g5-col g5-c1"><div class="l1">${esc(it.brand) || '&nbsp;'}</div><div class="l2">${esc(it.color) || '&nbsp;'}</div></div>` +
+      `<div class="g5-col g5-c2"><div class="l1">${esc(it.hood) || '&nbsp;'}</div><div class="l2">${esc(it.material) || '&nbsp;'}</div></div>` +
+      `<div class="g5-col g5-c3"><div class="l1">${esc(it.pad) || '&nbsp;'}</div><div class="l2">${esc(it.fit) || '&nbsp;'}</div></div>` +
+      `<div class="g5-type">${esc(it.kind) || '&nbsp;'}</div>` +
+      `<div class="g5-model">${esc(it.model) || '&nbsp;'}</div>` +
+      `<div class="g5-pkt">${esc(it.pocket) || '&nbsp;'}</div>` +
+      `<div class="g5-yr">${esc(yr2(it.yr)) || '&nbsp;'}</div>` +
       `<div class="r2-dates">${datesHtml || '&nbsp;'}</div>` +
-      `</div></td>` +
+      `</td>` +
       `<td class="rt">${right(it, x)}</td></tr>` +
       (subHtml ? `<tr class="r3 ${cls}"><td><div class="r3-sub">${subHtml}</div></td></tr>` : '');
   }
